@@ -1,0 +1,387 @@
+{% extends "base.html" %}
+{% block title %}Management overview{% endblock %}
+{% block heading %}Overview{% endblock %}
+{% block actions %}<span class="chip demo" id="demo-chip" hidden>Demo data</span>{% endblock %}
+{% block content %}
+<!-- ===== Overview ===== -->
+    <section id="sec-overview" data-section="overview">
+      <div class="filters">
+        <div class="seg" role="group" aria-label="Time range">
+          <button type="button" data-days="7" aria-pressed="true">Last 7 days</button>
+          <button type="button" data-days="30" aria-pressed="false">Last 30 days</button>
+        </div>
+        <span class="updated" id="updated" role="status"></span>
+      </div>
+
+      <div id="status" class="status warn" role="status"><div class="status-ico"><svg class="ico"><use href="#i-warn"/></svg></div>
+        <div><h2>Checking the zoo</h2><p>Loading the latest numbers.</p></div></div>
+
+      <div id="frame">
+        <div class="grid g4" id="tiles"></div>
+
+        <div class="grid g2">
+          <div class="card"><div class="card-head"><div><h2>Visitors per day</h2><p class="sub" id="vpd-sub">People who checked in</p></div>
+            <button type="button" class="linkbtn" data-table-toggle="vpd" aria-pressed="false">Table view</button></div>
+            <div class="chart" id="vpd"></div></div>
+          <div class="card"><div class="card-head"><div><h2>Age groups</h2><p class="sub">Share of everyone who checked in</p></div>
+            <button type="button" class="linkbtn" data-table-toggle="ages" aria-pressed="false">Table view</button></div>
+            <div class="chart" id="ages"></div></div>
+        </div>
+
+        <div class="grid g2e">
+          <div class="card"><div class="card-head"><div><h2>Busiest enclosures</h2><p class="sub">Average crowd as a share of capacity</p></div>
+            <button type="button" class="linkbtn" data-table-toggle="busy" aria-pressed="false">Table view</button></div>
+            <div class="chart" id="busy"></div></div>
+          <div class="card"><div class="card-head"><div><h2>Alerts per day</h2><p class="sub">Temperature, humidity, crowd and light alerts</p></div>
+            <button type="button" class="linkbtn" data-table-toggle="apd" aria-pressed="false">Table view</button></div>
+            <div class="chart" id="apd"></div></div>
+        </div>
+
+        <div class="grid g4" id="ops"></div>
+      </div>
+    </section>
+
+    <!-- ===== Enclosures ===== -->
+    <section id="sec-enclosures" data-section="enclosures" hidden>
+      <div class="filters">
+        <button type="button" class="btn fill" id="add-enclosure"><svg class="ico"><use href="#i-add"/></svg>Add enclosure</button>
+        <a class="btn" href="/management/new-enclosure">Guided setup: animals, map pin, monitoring</a>
+        <span class="updated">Staff can edit details. Only management can add or archive.</span>
+      </div>
+      <div class="card"><div id="enc-list" class="rows" aria-live="polite"></div></div>
+      <details class="archived card" id="archived-box" hidden></details>
+    </section>
+
+    <!-- ===== Reports ===== -->
+    <section id="sec-reports" data-section="reports" hidden>
+      <div class="card"><div class="card-head"><div><h2>Visitor reports</h2><p class="sub">Open reports first, newest on top</p></div></div>
+        <div id="report-list" aria-live="polite"></div></div>
+    </section>
+{% endblock %}
+{% block overlays %}
+<dialog id="add-dialog" aria-labelledby="add-title">
+  <form id="add-form" method="dialog" novalidate>
+    <h2 id="add-title">Add an enclosure</h2>
+    <p class="hint">The safe ranges decide when alerts are raised. Capacity decides the crowd level.</p>
+    <div class="fields">
+      <div class="field wide"><label for="n-name">Name</label><input id="n-name" maxlength="60" required autocomplete="off"></div>
+      <div class="field wide"><label for="n-species">Species (optional)</label><input id="n-species" maxlength="60" autocomplete="off"></div>
+      <div class="field"><label for="n-tmin">Lowest safe temperature (&deg;C)</label><input id="n-tmin" type="number" step="0.1" required></div>
+      <div class="field"><label for="n-tmax">Highest safe temperature (&deg;C)</label><input id="n-tmax" type="number" step="0.1" required></div>
+      <div class="field"><label for="n-hmin">Lowest safe humidity (%)</label><input id="n-hmin" type="number" step="1" required></div>
+      <div class="field"><label for="n-hmax">Highest safe humidity (%)</label><input id="n-hmax" type="number" step="1" required></div>
+      <div class="field"><label for="n-cap">Capacity (people)</label><input id="n-cap" type="number" step="1" min="1" required></div>
+    </div>
+    <div class="dlg-actions"><span id="form-msg" role="alert"></span>
+      <button type="button" class="btn" id="n-cancel">Cancel</button>
+      <button type="submit" class="btn fill">Add enclosure</button></div>
+  </form>
+</dialog>
+{% endblock %}
+{% block script %}
+<script>
+const SVG = 'http://www.w3.org/2000/svg';
+const fmt = n => (n == null ? '-' : Number(n).toLocaleString('en'));
+let DAYS = 7;
+let DATA = null;
+let tables = {};      // chart id -> table view is on
+
+/* ---------- small helpers ---------- */
+function onTheme() { if (DATA) renderCharts(); }
+function dayLabel(iso, long) {
+  const d = new Date(iso + 'T00:00:00Z');
+  return d.toLocaleDateString('en-GB', long ? {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'}
+                                            : {day: 'numeric', month: 'short', timeZone: 'UTC'});
+}
+function weekday(iso) { return new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', {weekday: 'short', timeZone: 'UTC'}); }
+function duration(sec) { return sec == null ? '-' : sec < 90 ? Math.round(sec) + ' s' : Math.round(sec / 60) + ' min'; }
+function ago(iso) {
+  if (!iso) return 'no data yet';
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 129600 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago';
+}
+function niceStep(raw) {
+  const p = Math.pow(10, Math.floor(Math.log10(raw))), n = raw / p;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
+}
+function emptyBox(title, text) { return '<div class="empty"><b>' + esc(title) + '</b>' + esc(text) + '</div>'; }
+
+/* ---------- table twin of every chart ---------- */
+function tableHtml(head, rows) {
+  return '<table class="data"><thead><tr>' + head.map(h => '<th scope="col">' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' +
+    rows.map(r => '<tr>' + r.map(c => '<td>' + esc(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+}
+
+/* ---------- column chart ---------- */
+function columnChart(box, items, o) {
+  o = o || {};
+  const H = o.height || 220, ml = 40, mr = 8, mt = 18, mb = 28;
+  const W = Math.max(box.clientWidth, 280);
+  const max = Math.max(1, ...items.map(i => i.value));
+  const step = niceStep(max / 4), top = Math.ceil(max / step) * step;
+  const pw = W - ml - mr, ph = H - mt - mb;
+  const y = v => mt + ph - (v / top) * ph;
+  const band = pw / items.length, bw = Math.min(24, band * 0.7);
+  const every = Math.ceil(items.length / Math.max(1, Math.floor(pw / 56)));
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H);
+  svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', o.aria);
+  let g = '';
+  for (let v = 0; v <= top + 1e-9; v += step) {
+    g += `<line class="${v === 0 ? 'baseline' : 'gridline'}" x1="${ml}" x2="${W - mr}" y1="${y(v)}" y2="${y(v)}"/>` +
+         `<text x="${ml - 8}" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`;
+  }
+  const peak = items.reduce((m, i, k) => i.value > items[m].value ? k : m, 0);
+  items.forEach((it, k) => {
+    const cx = ml + band * k + band / 2, x0 = cx - bw / 2, h = (it.value / top) * ph, yy = y(it.value);
+    const r = Math.min(4, bw / 2, h);
+    const d = h > 0 ? `M${x0},${mt + ph} V${yy + r} Q${x0},${yy} ${x0 + r},${yy} H${x0 + bw - r} Q${x0 + bw},${yy} ${x0 + bw},${yy + r} V${mt + ph} Z` : '';
+    g += `<g data-k="${k}">` + (d ? `<path class="bar" d="${d}"/>` : '') +
+         `<rect class="hit" x="${ml + band * k}" y="${mt}" width="${band}" height="${ph + mb - 4}" tabindex="0"` +
+         ` aria-label="${esc(it.tipLabel + ': ' + fmt(it.value))}"/></g>`;
+    if (k % every === 0) g += `<text x="${cx}" y="${H - 8}" text-anchor="middle">${esc(it.axis)}</text>`;
+    if ((items.length <= 8 || k === peak) && it.value > 0) g += `<text class="vlabel" x="${cx}" y="${yy - 6}" text-anchor="middle">${fmt(it.value)}</text>`;
+  });
+  svg.innerHTML = g;
+  $$('.hit', svg).forEach(h => {
+    const it = items[+h.parentNode.dataset.k];
+    const on = ev => showTip(ev, fmt(it.value) + (o.unit || ''), it.tipLabel);
+    h.addEventListener('pointermove', on); h.addEventListener('focus', on);
+    h.addEventListener('pointerleave', hideTip); h.addEventListener('blur', hideTip);
+  });
+  return svg;
+}
+
+/* ---------- render pieces ---------- */
+function chartBox(id, build, head, rows) {
+  const box = $('#' + id);
+  box.textContent = '';
+  const toggle = $('[data-table-toggle="' + id + '"]');
+  if (tables[id]) { box.innerHTML = tableHtml(head, rows); }
+  else { const el = build(box); if (typeof el === 'string') box.innerHTML = el; else if (el) box.appendChild(el); }
+  if (toggle) { toggle.setAttribute('aria-pressed', tables[id] ? 'true' : 'false'); toggle.textContent = tables[id] ? 'Chart view' : 'Table view'; }
+}
+
+function renderStatus(d) {
+  const a = d.attention, el = $('#status');
+  const items = [];
+  if (a.sos) items.push(`<a href="/staff"><b>${a.sos}</b>${a.sos === 1 ? 'SOS call' : 'SOS calls'}</a>`);
+  if (a.alerts) items.push(`<a href="/staff"><b>${a.alerts}</b>${a.alerts === 1 ? 'environment or crowd alert' : 'environment or crowd alerts'}</a>`);
+  if (a.reports) items.push(`<a href="#reports"><b>${a.reports}</b>open visitor ${a.reports === 1 ? 'report' : 'reports'}</a>`);
+  let cls, ic, title, text;
+  if (a.sos) { cls = 'crit'; ic = 'err'; title = 'Someone needs help'; text = 'An SOS call has not been resolved. Open Live operations to respond.'; }
+  else if (a.alerts || a.reports) {
+    const n = a.alerts + a.reports; cls = 'warn'; ic = 'warn';
+    title = n === 1 ? 'One thing needs attention' : n + ' things need attention';
+    text = 'Nothing is an emergency right now.';
+  } else { cls = 'good'; ic = 'ok'; title = 'All clear'; text = 'No open alerts, SOS calls or visitor reports.'; }
+  el.className = 'status ' + cls;
+  el.innerHTML = `<div class="status-ico">${icon(ic)}</div><div><h2>${esc(title)}</h2><p>${esc(text)}</p></div>` +
+    (items.length ? '<div class="status-items">' + items.join('') + '</div>' : '');
+}
+
+function sparkline(vals) {
+  const w = 200, h = 36, n = vals.length, max = Math.max(1, ...vals);
+  if (n < 2 || !vals.some(v => v > 0)) return '';
+  const pts = vals.map((v, i) => [4 + (w - 8) * i / (n - 1), h - 6 - (h - 12) * v / max]);
+  const last = pts[n - 1];
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">` +
+    `<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="var(--ink-3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function deltaHtml(cur, prev) {
+  if (!prev) return '<div class="delta">&nbsp;</div>';
+  const pct = Math.round(100 * (cur - prev) / prev);
+  if (pct === 0) return `<div class="delta">No change vs previous ${DAYS} days</div>`;
+  return `<div class="delta ${pct > 0 ? 'up' : ''}">${icon(pct > 0 ? 'up' : 'down')}${Math.abs(pct)}% vs previous ${DAYS} days</div>`;
+}
+function tile(label, value, unit, extra) {
+  return `<div class="card tile"><div class="label">${esc(label)}</div><div class="value">${value}${unit ? '<small>' + esc(unit) + '</small>' : ''}</div>${extra || ''}</div>`;
+}
+
+function renderTiles(d) {
+  const v = d.visitors, none = v.groups === 0;
+  const per = v.per_day.map(p => p.visitors), gr = v.per_day.map(p => p.groups);
+  $('#tiles').innerHTML =
+    tile('Visitors', fmt(v.people), '', deltaHtml(v.people, v.prev_people) + sparkline(per)) +
+    tile('Groups checked in', fmt(v.groups), '', deltaHtml(v.groups, v.prev_groups) + sparkline(gr)) +
+    tile('Average group size', v.avg_group == null ? '-' : v.avg_group, v.avg_group == null ? '' : 'people', '<div class="delta">&nbsp;</div>') +
+    tile('Open visitor reports', fmt(d.attention.reports), '', `<div class="delta">${d.attention.reports ? '<a href="#reports">Review them</a>' : 'Nothing waiting'}</div>`);
+}
+
+function renderCharts() {
+  const d = DATA, v = d.visitors, none = v.groups === 0;
+  $('#vpd-sub').textContent = 'People who checked in, last ' + d.days + ' days';
+
+  chartBox('vpd', box => {
+    if (none) return emptyBox('No check-ins yet', 'Visitor numbers appear here once visitors use the check-in form. To preview this page, load the demo data (see the README).');
+    return columnChart(box, v.per_day.map((p, i) => ({value: p.visitors, axis: i === v.per_day.length - 1 ? 'Today' : d.days === 7 ? weekday(p.date) : dayLabel(p.date),
+      tipLabel: dayLabel(p.date, true) + (i === v.per_day.length - 1 ? ' (so far)' : '') + ', ' + p.groups + ' groups'})), {aria: 'Visitors per day', height: 240});
+  }, ['Day', 'Groups', 'Visitors'], v.per_day.map(p => [dayLabel(p.date, true), p.groups, p.visitors]));
+
+  const total = v.ages.reduce((s, a) => s + a.count, 0);
+  chartBox('ages', box => {
+    if (!total) return emptyBox('No age data yet', 'Age groups come from the check-in form.');
+    const wrap = document.createElement('div');
+    const live = v.ages.filter(a => a.count > 0);
+    wrap.innerHTML = `<div class="segbar" role="img" aria-label="${esc('Age groups: ' + v.ages.map(a => a.label + ' ' + a.pct + '%').join(', '))}">` +
+      live.map(a => { const i = v.ages.indexOf(a) + 1;
+        return `<div tabindex="0" data-k="${a.key}" style="flex:${a.count};background:var(--age-${i});color:var(--age-ink-${i})" aria-label="${esc(a.label + ': ' + a.count + ' people, ' + a.pct + '%')}">${a.pct >= 8 ? a.pct + '%' : ''}</div>`; }).join('') +
+      `</div><div class="legend">` + v.ages.map((a, i) => `<span><i style="background:var(--age-${i + 1})"></i>${esc(a.label)}</span>`).join('') + '</div>';
+    $$('.segbar > div', wrap).forEach(el => {
+      const a = v.ages.find(x => x.key === el.dataset.k);
+      const on = ev => showTip(ev, a.pct + '%', a.label + ', ' + fmt(a.count) + ' people');
+      el.addEventListener('pointermove', on); el.addEventListener('focus', on);
+      el.addEventListener('pointerleave', hideTip); el.addEventListener('blur', hideTip);
+    });
+    return wrap;
+  }, ['Age group', 'People', 'Share'], v.ages.map(a => [a.label, fmt(a.count), a.pct + '%']));
+
+  chartBox('busy', () => {
+    if (!d.busiest.length) return emptyBox('No crowd counts yet', 'Counts arrive from the camera nodes, or from tools/simulate_crowd.py while testing.');
+    const wrap = document.createElement('div'); wrap.className = 'meters';
+    wrap.setAttribute('role', 'list');
+    d.busiest.forEach(b => {
+      const row = document.createElement('div'); row.className = 'meter'; row.setAttribute('role', 'listitem'); row.tabIndex = 0;
+      row.setAttribute('aria-label', b.name + ': average ' + Math.round(b.avg_pct) + '% of capacity, peak ' + Math.round(b.peak_pct) + '%');
+      row.innerHTML = `<span class="name">${esc(b.name)}</span><div class="track"><div class="fill" style="width:${Math.min(100, b.avg_pct)}%"></div></div><span class="num">${Math.round(b.avg_pct)}%</span>`;
+      const on = ev => showTip(ev, Math.round(b.avg_pct) + '% average', b.name + ', peak ' + Math.round(b.peak_pct) + '%');
+      row.addEventListener('pointermove', on); row.addEventListener('focus', on);
+      row.addEventListener('pointerleave', hideTip); row.addEventListener('blur', hideTip);
+      wrap.appendChild(row);
+    });
+    return wrap;
+  }, ['Enclosure', 'Average', 'Peak'], d.busiest.map(b => [b.name, Math.round(b.avg_pct) + '%', Math.round(b.peak_pct) + '%']));
+
+  const apd = d.operations.alerts_per_day;
+  chartBox('apd', box => {
+    if (d.operations.alerts_count === 0) return emptyBox('No alerts', 'Nothing was raised in this period.');
+    return columnChart(box, apd.map(p => ({value: p.alerts, axis: d.days === 7 ? weekday(p.date) : dayLabel(p.date),
+      tipLabel: dayLabel(p.date, true)})), {aria: 'Alerts per day', height: 200});
+  }, ['Day', 'Alerts'], apd.map(p => [dayLabel(p.date, true), p.alerts]));
+}
+
+function renderOps(d) {
+  const o = d.operations;
+  $('#ops').innerHTML =
+    tile('SOS response', o.sos_ack_seconds == null ? '-' : duration(o.sos_ack_seconds), '', `<div class="delta">${o.sos_count ? 'Median time to acknowledge, ' + o.sos_count + (o.sos_count === 1 ? ' call' : ' calls') : 'No SOS calls in this period'}</div>`) +
+    tile('Report fix time', o.report_fix_hours == null ? '-' : o.report_fix_hours, o.report_fix_hours == null ? '' : 'hours', `<div class="delta">${o.reports_count ? 'Median, ' + o.reports_count + (o.reports_count === 1 ? ' report' : ' reports') : 'No reports in this period'}</div>`) +
+    tile('Alerts raised', fmt(o.alerts_count), '', '<div class="delta">Environment, crowd and light</div>') +
+    tile('SOS calls', fmt(o.sos_count), '', '<div class="delta">From posts and phones</div>');
+}
+
+/* ---------- enclosures ---------- */
+function crowdChip(e) {
+  if (e.crowd_level == null) return '<span class="chip">No recent count</span>';
+  const map = {low: ['good', 'ok', 'Low'], medium: ['', 'dot', 'Medium'], high: ['warn', 'warn', 'High']}[e.crowd_level];
+  return `<span class="chip ${map[0]}">${icon(map[1])}${map[2]}, ${e.crowd_pct}%</span>`;
+}
+function renderEnclosures(list) {
+  const box = $('#enc-list');
+  if (!list.length) { box.innerHTML = emptyBox('No enclosures', 'Choose Add enclosure to create the first one.'); return; }
+  box.innerHTML = '<div class="row head" aria-hidden="true"><div>Enclosure</div><div>Animals</div><div>Now</div><div>Crowd</div><div>Status</div><div></div></div>' +
+    list.map(e => `<div class="row"><div class="nm"><b>${esc(e.name)}</b><span>${esc(e.species || 'No species set')}</span></div>
+      <div>${e.animals}<span class="sr"> animals</span></div>
+      <div>${e.temp == null ? '<span style="color:var(--ink-3)">No reading yet</span>' : esc(e.temp) + ' &deg;C, ' + esc(Math.round(e.humidity)) + '%'}</div>
+      <div>${crowdChip(e)}</div>
+      <div>${e.alert ? '<span class="chip crit">' + icon('err') + 'Alert</span>' : '<span class="chip good">' + icon('ok') + 'Normal</span>'}</div>
+      <div class="act"><a class="btn small" href="/staff/enclosure/${encodeURIComponent(e.enclosure_id)}" aria-label="${esc('Open ' + e.name)}">Open</a></div></div>`).join('');
+}
+async function loadArchived() {
+  const box = $('#archived-box');
+  try {
+    const rows = await api('/api/staff/enclosures/archived');
+    box.hidden = rows.length === 0;
+    box.innerHTML = '<summary>Archived enclosures (' + rows.length + ')</summary>' + rows.map(r =>
+      `<div class="rrow"><div><a href="/staff/enclosure/${encodeURIComponent(r.enclosure_id)}">${esc(r.name)}</a><div class="m">${esc(r.species || '')}</div></div>
+       <button type="button" class="btn small" data-restore="${esc(r.enclosure_id)}">Restore</button></div>`).join('');
+    $$('[data-restore]', box).forEach(b => b.onclick = async () => {
+      try { await post('/api/staff/enclosures/' + encodeURIComponent(b.dataset.restore) + '/restore'); snack('Enclosure restored.'); loadAll(); }
+      catch (err) { if (err.message !== 'login') snack(esc(err.message)); }
+    });
+  } catch (err) { /* the archive list is optional */ }
+}
+
+/* ---------- reports ---------- */
+async function loadReports() {
+  const box = $('#report-list');
+  try {
+    const rows = await api('/api/management/reports');
+    if (!rows.length) { box.innerHTML = emptyBox('No visitor reports', 'Reports sent from the visitor page appear here, with the open ones first.'); return; }
+    box.innerHTML = rows.map(r => `<div class="rrow"><div><b>${esc(r.category)}</b>${r.enclosure ? ' at ' + esc(r.enclosure) : ''}
+      ${r.urgent && r.status === 'open' ? '<span class="chip crit">' + icon('warn') + 'Urgent</span>' : ''}
+      ${r.in_progress ? '<span class="chip warn">In progress' + (r.handled_by ? ' (' + esc(r.handled_by) + ')' : '') + '</span>' : ''}
+      <div>${esc(r.message || 'No message')}</div>
+      ${r.photo_url ? '<div><a href="' + esc(r.photo_url) + '" target="_blank" rel="noopener">View photo</a></div>' : ''}
+      <div class="m">${esc(ago(r.created_at))}${r.status === 'resolved' ? ', resolved' : ''}</div></div>
+      ${r.status === 'open' ? `<span class="actions">${r.in_progress ? '' : `<button type="button" class="btn small" data-progress="${r.id}">Start</button>`}<button type="button" class="btn small" data-resolve="${r.id}">Mark resolved</button></span>` : '<span class="chip good">' + icon('ok') + 'Resolved</span>'}</div>`).join('');
+    $$('[data-progress]', box).forEach(b => b.onclick = async () => {
+      try { await post('/api/staff/reports/' + b.dataset.progress + '/progress'); snack('Marked as in progress.'); loadAll(); }
+      catch (err) { if (err.message !== 'login') snack(esc(err.message)); }
+    });
+    $$('[data-resolve]', box).forEach(b => b.onclick = async () => {
+      try { await post('/api/management/reports/' + b.dataset.resolve + '/resolve'); snack('Report marked resolved.'); loadAll(); }
+      catch (err) { if (err.message !== 'login') snack(esc(err.message)); }
+    });
+  } catch (err) { if (err.message !== 'login') box.innerHTML = emptyBox('Could not load reports', err.message); }
+}
+
+/* ---------- loading ---------- */
+async function loadOverview() {
+  const frame = $('#frame'); frame.classList.add('stale');
+  try {
+    DATA = await api('/api/management/overview?days=' + DAYS);
+    $('#demo-chip').hidden = !DATA.demo;
+    renderStatus(DATA); renderTiles(DATA); renderOps(DATA); renderCharts(); renderEnclosures(DATA.enclosures);
+    $('#updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
+  } catch (err) {
+    if (err.message === 'login') return;
+    $('#status').className = 'status crit';
+    $('#status').innerHTML = `<div class="status-ico">${icon('err')}</div><div><h2>Cannot reach the server</h2><p>${esc(err.message)} Trying again in a few seconds.</p></div>`;
+  } finally { frame.classList.remove('stale'); }
+}
+function loadAll() { loadOverview(); loadArchived(); loadReports(); }
+
+/* ---------- sections ---------- */
+const TITLES = {overview: 'Overview', enclosures: 'Enclosures', reports: 'Visitor reports'};
+function showSection(focus) {
+  const name = TITLES[location.hash.slice(1)] ? location.hash.slice(1) : 'overview';
+  $$('[data-section]').forEach(s => { s.hidden = s.dataset.section !== name; });
+  $$('[data-nav]').forEach(a => { if (a.dataset.nav === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  $('#page-title').textContent = TITLES[name];
+  document.title = TITLES[name] + ' - Zoo management';
+  if (name === 'overview' && DATA) renderCharts();
+  if (focus) $('#page-title').focus({preventScroll: true});
+}
+
+/* ---------- add enclosure ---------- */
+function openAdd() { $('#form-msg').textContent = ''; $('#add-dialog').showModal(); $('#n-name').focus(); }
+async function submitAdd(ev) {
+  ev.preventDefault();
+  const v = id => $('#' + id).value;
+  try {
+    const body = await post('/api/staff/enclosures', {name: v('n-name'), species: v('n-species'), temp_min: v('n-tmin'),
+      temp_max: v('n-tmax'), hum_min: v('n-hmin'), hum_max: v('n-hmax'), capacity: v('n-cap')});
+    $('#add-form').reset(); $('#add-dialog').close();
+    snack('Added <b>' + esc(body.name) + '</b>. Its sensor board must use the ID <code>' + esc(body.enclosure_id) + '</code>. <a href="/staff/enclosure/' + encodeURIComponent(body.enclosure_id) + '">Add animals</a>', 12000);
+    loadAll();
+  } catch (err) { if (err.message !== 'login') $('#form-msg').textContent = err.message; }
+}
+
+/* ---------- start ---------- */
+$$('[data-days]').forEach(b => b.addEventListener('click', () => {
+  DAYS = +b.dataset.days;
+  $$('[data-days]').forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+  loadOverview();
+}));
+$$('[data-table-toggle]').forEach(b => b.addEventListener('click', () => { tables[b.dataset.tableToggle] = !tables[b.dataset.tableToggle]; renderCharts(); }));
+$('#add-enclosure').addEventListener('click', openAdd);
+$('#n-cancel').addEventListener('click', () => $('#add-dialog').close());
+$('#add-form').addEventListener('submit', submitAdd);
+addEventListener('hashchange', () => showSection(true));
+let resizeTimer;
+addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (DATA) renderCharts(); }, 150); });
+showSection(false);
+loadAll();
+setInterval(loadOverview, 30000);
+</script>
+{% endblock %}

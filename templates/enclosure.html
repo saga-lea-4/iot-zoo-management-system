@@ -1,0 +1,448 @@
+{% extends "base.html" %}
+{% set active = 'enclosures' if role == 'management' else 'live' %}
+{% block title %}Enclosure details{% endblock %}
+{% block back %}<a class="iconbtn" href="{{ '/management#enclosures' if role == 'management' else '/staff' }}" aria-label="Back to dashboard"><svg class="ico"><use href="#i-back"/></svg></a>{% endblock %}
+{% block heading %}Loading...{% endblock %}
+{% block actions %}<span class="chip" id="archived-badge" hidden>Archived</span>{% endblock %}
+
+{% block content %}
+<p class="help" id="subtitle" style="margin-top:-8px"></p>
+
+<div class="tabs" role="tablist" aria-label="Enclosure sections">
+  <button type="button" role="tab" id="tab-info" aria-selected="true" aria-controls="pane-info" data-tab="info">Information</button>
+  <button type="button" role="tab" id="tab-environment" aria-selected="false" aria-controls="pane-environment" data-tab="environment">Environment</button>
+  <button type="button" role="tab" id="tab-alerts" aria-selected="false" aria-controls="pane-alerts" data-tab="alerts">Alerts</button>
+  <button type="button" role="tab" id="tab-lighting" aria-selected="false" aria-controls="pane-lighting" data-tab="lighting">Lighting</button>
+  <button type="button" role="tab" id="tab-crowd" aria-selected="false" aria-controls="pane-crowd" data-tab="crowd">Crowd</button>
+</div>
+
+<!-- Information -->
+<section class="pane active" id="pane-info" role="tabpanel" aria-labelledby="tab-info">
+  <div class="card" style="margin-bottom:16px">
+    <div class="row-between">
+      <div id="enc-summary"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap" id="enc-actions"></div>
+    </div>
+    <form id="enc-form" class="form-grid" style="margin-top:16px" hidden novalidate>
+      <div class="field"><label for="e-name">Name</label><input id="e-name" maxlength="60" required></div>
+      <div class="field"><label for="e-species">Species</label><input id="e-species" maxlength="60"></div>
+      <div class="field"><label for="e-tmin">Lowest safe temperature (&deg;C)</label><input id="e-tmin" type="number" step="0.1"></div>
+      <div class="field"><label for="e-tmax">Highest safe temperature (&deg;C)</label><input id="e-tmax" type="number" step="0.1"></div>
+      <div class="field"><label for="e-hmin">Lowest safe humidity (%)</label><input id="e-hmin" type="number" step="1"></div>
+      <div class="field"><label for="e-hmax">Highest safe humidity (%)</label><input id="e-hmax" type="number" step="1"></div>
+      <div class="field"><label for="e-cap">Capacity (people)</label><input id="e-cap" type="number" step="1" min="1"></div>
+      <div class="full form-actions" style="margin-top:0">
+        <button type="submit" class="btn fill small">Save details</button>
+        <button type="button" class="btn small" id="e-cancel">Cancel</button>
+        <span id="e-msg" class="msg" role="status"></span>
+      </div>
+    </form>
+  </div>
+
+  <div class="row-between" style="margin-bottom:4px">
+    <h2 style="font-size:18px;font-weight:600">Animals in this enclosure</h2>
+    <button type="button" class="btn fill small" id="add-animal"><svg class="ico"><use href="#i-add"/></svg>Add animal</button>
+  </div>
+  <p class="help">Visitors see the photo, name, species, scientific name, sex, age, origin, arrival date and fun fact.
+    Staff notes and animals marked hidden are never shown to visitors.</p>
+  <div id="animals" class="stack"></div>
+</section>
+
+<!-- Environment -->
+<section class="pane" id="pane-environment" role="tabpanel" aria-labelledby="tab-environment">
+  <div class="filters"><div class="seg" role="group" aria-label="Time range" data-range></div>
+    <span class="updated" id="env-note"></span></div>
+  <div id="env-charts"></div>
+</section>
+
+<!-- Alerts -->
+<section class="pane" id="pane-alerts" role="tabpanel" aria-labelledby="tab-alerts">
+  <div id="alerts-box" class="card"></div>
+</section>
+
+<!-- Lighting -->
+<section class="pane" id="pane-lighting" role="tabpanel" aria-labelledby="tab-lighting">
+  <div id="light-summary" class="card" style="margin-bottom:16px"></div>
+  <div id="light-box" class="card"></div>
+</section>
+
+<!-- Crowd -->
+<section class="pane" id="pane-crowd" role="tabpanel" aria-labelledby="tab-crowd">
+  <div class="filters"><div class="seg" role="group" aria-label="Time range" data-range></div>
+    <span class="updated" id="crowd-note"></span></div>
+  <div id="crowd-chart"></div>
+</section>
+{% endblock %}
+
+{% block script %}
+<script>
+const ID = {{ enclosure_id|tojson }};
+const ROLE = {{ role|tojson }};
+const MAX_PHOTO_MB = 3;
+const ALERT_NAMES = {
+  temperature: 'Temperature out of range', humidity: 'Humidity out of range',
+  light_fault: 'Possible lamp fault', overcrowding: 'Overcrowded'
+};
+let enc = null, animals = [], editing = null, hours = 6, currentTab = 'info';
+
+function when(iso) {
+  return iso ? new Date(iso).toLocaleString([], {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '';
+}
+function clock(ms) {
+  return new Date(ms).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+}
+function duration(sec) {
+  if (sec < 60) return sec + ' s';
+  if (sec < 3600) return Math.round(sec / 60) + ' min';
+  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  return h + ' h' + (m ? ' ' + m + ' min' : '');
+}
+function showError(el, err) {
+  if (err.message !== 'login') el.innerHTML = '<div class="empty"><b>Could not load this</b>' + esc(err.message) + '</div>';
+}
+function emptyBox(title, text) { return '<div class="empty"><b>' + esc(title) + '</b>' + esc(text || '') + '</div>'; }
+
+/* ---------- tabs ---------- */
+function showTab(name) {
+  currentTab = name;
+  $$('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
+  $$('.pane').forEach(p => p.classList.toggle('active', p.id === 'pane-' + name));
+  history.replaceState(null, '', '#' + name);
+  ({info: loadAnimals, environment: loadEnvironment, alerts: loadAlerts,
+    lighting: loadLighting, crowd: loadCrowd})[name]();
+}
+$$('.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+function renderRanges() {
+  $$('[data-range]').forEach(box => {
+    box.innerHTML = [1, 6, 24].map(h => `<button type="button" aria-pressed="${h === hours}" data-h="${h}">Last ${h} h</button>`).join('');
+    $$('button', box).forEach(b => b.addEventListener('click', () => {
+      hours = Number(b.dataset.h); renderRanges(); showTab(currentTab);
+    }));
+  });
+}
+
+/* ---------- enclosure header and details ---------- */
+async function loadEnclosure() {
+  enc = await api('/api/staff/enclosures/' + encodeURIComponent(ID));
+  document.title = enc.name + ' - details';
+  $('#page-title').textContent = enc.name;
+  $('#archived-badge').hidden = !enc.archived;
+  $('#subtitle').textContent = enc.species || '';
+  $('#enc-summary').innerHTML =
+    `<dl class="facts" style="margin:0"><div><dt>Safe temperature</dt><dd>${esc(enc.temp_min)} to ${esc(enc.temp_max)} &deg;C</dd></div>
+      <div><dt>Safe humidity</dt><dd>${esc(enc.hum_min)} to ${esc(enc.hum_max)}%</dd></div>
+      <div><dt>Capacity</dt><dd>${esc(enc.capacity)} people</dd></div>
+      <div><dt>Sensor board ID</dt><dd><code>${esc(enc.enclosure_id)}</code></dd></div></dl>
+     ${enc.archived ? '<p class="help" style="margin-top:12px">This enclosure is archived. It no longer reports or shows on the dashboards.</p>' : ''}`;
+  const actions = $('#enc-actions');
+  actions.innerHTML = '';
+  if (!enc.archived) actions.insertAdjacentHTML('beforeend', '<button type="button" class="btn small" id="edit-enc">Edit details</button>');
+  if (ROLE === 'management') actions.insertAdjacentHTML('beforeend', enc.archived
+    ? '<button type="button" class="btn fill small" id="restore-enc">Restore enclosure</button>'
+    : '<button type="button" class="btn small danger" id="archive-enc">Archive enclosure</button>');
+  $('#add-animal').hidden = enc.archived;
+  const edit = $('#edit-enc');
+  if (edit) edit.onclick = openEncForm;
+  const arch = $('#archive-enc');
+  if (arch) arch.onclick = () => twoClick(arch, 'Click again to archive', async () => {
+    await api('/api/staff/enclosures/' + ID + '/archive', {method: 'POST'});
+    location = '/management#enclosures';
+  });
+  const rest = $('#restore-enc');
+  if (rest) rest.onclick = async () => { await api('/api/staff/enclosures/' + ID + '/restore', {method: 'POST'}); location.reload(); };
+}
+function twoClick(button, armedText, action) {
+  if (button.dataset.armed) { action().catch(err => { button.textContent = err.message; }); return; }
+  const original = button.textContent;
+  button.dataset.armed = '1'; button.textContent = armedText;
+  setTimeout(() => { delete button.dataset.armed; button.textContent = original; }, 5000);
+}
+function openEncForm() {
+  const v = (id, val) => { document.getElementById(id).value = val ?? ''; };
+  v('e-name', enc.name); v('e-species', enc.species); v('e-tmin', enc.temp_min); v('e-tmax', enc.temp_max);
+  v('e-hmin', enc.hum_min); v('e-hmax', enc.hum_max); v('e-cap', enc.capacity);
+  $('#e-msg').textContent = '';
+  $('#enc-form').hidden = false;
+  $('#e-name').focus();
+}
+$('#e-cancel').onclick = () => { $('#enc-form').hidden = true; };
+$('#enc-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const num = id => document.getElementById(id).value;
+  const msg = $('#e-msg');
+  try {
+    await sendJson('PATCH', '/api/staff/enclosures/' + ID, {
+      name: num('e-name'), species: num('e-species'), temp_min: num('e-tmin'), temp_max: num('e-tmax'),
+      hum_min: num('e-hmin'), hum_max: num('e-hmax'), capacity: num('e-cap')});
+    $('#enc-form').hidden = true;
+    await loadEnclosure();
+    snack('Details saved.');
+  } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
+});
+
+/* ---------- animals ---------- */
+const SEX = {male: 'Male', female: 'Female', unknown: 'Sex unknown'};
+function animalView(a) {
+  const pic = a.photo_url
+    ? `<img class="photo" src="${esc(a.photo_url)}" alt="Photo of ${esc(a.name)}">`
+    : `<div class="avatar" aria-hidden="true">${esc(a.name.charAt(0).toUpperCase())}</div>`;
+  const facts = [a.species, SEX[a.sex], a.age ? 'Age ' + a.age : 'Age unknown'].filter(Boolean).map(esc).join(', ');
+  const sci = a.scientific_name ? `<p><b>Scientific name:</b> <i>${esc(a.scientific_name)}</i></p>` : '';
+  return `<div class="card animal" id="animal-${a.id}">
+    ${pic}
+    <div class="body">
+      <div><span class="nm">${esc(a.name)}</span>${a.visible ? '' : '<span class="chip warn">Hidden from visitors</span>'}</div>
+      <p>${facts}</p>
+      ${sci}
+      ${a.origin ? `<p><b>Came from:</b> ${esc(a.origin)}</p>` : ''}
+      ${a.arrived_on ? `<p><b>Arrived:</b> ${esc(a.arrived_on)}${a.time_at_zoo ? ' (' + esc(a.time_at_zoo) + ' ago)' : ''}</p>` : ''}
+      ${a.fun_fact ? `<p><b>Fun fact:</b> ${esc(a.fun_fact)}</p>` : ''}
+      ${a.notes ? `<div class="private"><b>Staff notes</b> (not shown to visitors)<br>${esc(a.notes)}</div>` : ''}
+      <p class="msg" style="margin-top:8px">Last changed by ${esc(a.updated_by || 'unknown')}</p>
+    </div>
+    ${enc && enc.archived ? '' : `<div class="side">
+      <button type="button" class="btn small" data-edit="${a.id}">Edit</button>
+      <button type="button" class="btn small danger" data-del="${a.id}">Delete</button></div>`}
+  </div>`;
+}
+function animalForm(a) {
+  const isNew = !a;
+  a = a || {name: '', species: enc ? enc.species : '', scientific_name: '', sex: 'unknown', born_on: '', origin: '', arrived_on: '',
+            fun_fact: '', notes: '', visible: true, photo_url: null};
+  const today = new Date().toISOString().slice(0, 10);
+  const key = isNew ? 'new' : a.id;
+  return `<form class="card" data-form="${key}" novalidate>
+    <h3 style="font-size:16px;font-weight:600;margin-bottom:12px">${isNew ? 'Add an animal' : 'Edit ' + esc(a.name)}</h3>
+    <div class="form-grid">
+      <div class="field"><label for="f-name-${key}">Name given to the animal</label>
+        <input id="f-name-${key}" name="name" maxlength="60" value="${esc(a.name)}" required></div>
+      <div class="field"><label for="f-species-${key}">Common name of the species</label>
+        <input id="f-species-${key}" name="species" maxlength="60" value="${esc(a.species)}"></div>
+      <div class="field"><label for="f-sci-${key}">Scientific (biological) name</label>
+        <input id="f-sci-${key}" name="scientific_name" maxlength="80" placeholder="Iguana iguana" value="${esc(a.scientific_name)}"></div>
+      <div class="field"><label for="f-sex-${key}">Sex</label>
+        <select id="f-sex-${key}" name="sex">
+          ${['unknown', 'male', 'female'].map(s => `<option value="${s}" ${a.sex === s ? 'selected' : ''}>${SEX[s]}</option>`).join('')}
+        </select></div>
+      <div class="field"><label for="f-born-${key}">Birth date (if known)</label>
+        <input id="f-born-${key}" name="born_on" type="date" max="${today}" value="${esc(a.born_on)}"></div>
+      <div class="field"><label for="f-arr-${key}">Arrived at the zoo</label>
+        <input id="f-arr-${key}" name="arrived_on" type="date" max="${today}" value="${esc(a.arrived_on)}"></div>
+      <div class="field"><label for="f-origin-${key}">Where it came from</label>
+        <input id="f-origin-${key}" name="origin" maxlength="120" value="${esc(a.origin)}"></div>
+      <div class="field full"><label for="f-fact-${key}">Fun fact (shown to visitors)</label>
+        <input id="f-fact-${key}" name="fun_fact" maxlength="200" value="${esc(a.fun_fact)}"></div>
+      <div class="field full"><label for="f-notes-${key}">Staff notes: health, diet, behaviour (never shown to visitors)</label>
+        <textarea id="f-notes-${key}" name="notes" rows="3" maxlength="1000">${esc(a.notes)}</textarea></div>
+      <div class="field full"><label for="f-photo-${key}">Photo (JPEG or PNG, up to ${MAX_PHOTO_MB} MB)</label>
+        <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+          ${a.photo_url ? `<img class="photo sm" src="${esc(a.photo_url)}" alt="Current photo of ${esc(a.name)}">` : ''}
+          <input style="max-width:340px" id="f-photo-${key}" name="photo" type="file" accept="image/jpeg,image/png">
+          ${a.photo_url ? `<button type="button" class="btn small danger" data-rmphoto="${a.id}">Remove photo</button>` : ''}
+        </div></div>
+      <label class="check full"><input type="checkbox" id="f-vis-${key}" name="visible" ${a.visible ? 'checked' : ''}>Show this animal to visitors</label>
+    </div>
+    <div class="form-actions">
+      <button type="submit" class="btn fill small">Save</button>
+      <button type="button" class="btn small" data-cancel>Cancel</button>
+      <span class="msg" role="status" data-msg></span>
+    </div></form>`;
+}
+function renderAnimals() {
+  const box = $('#animals');
+  let html = editing === 'new' ? animalForm(null) : '';
+  html += animals.map(a => editing === a.id ? animalForm(a) : animalView(a)).join('');
+  if (!animals.length && editing !== 'new') html = '<div class="card">' + emptyBox('No animals added yet', 'Choose Add animal to create the first one.') + '</div>';
+  box.innerHTML = html;
+  $$('[data-edit]', box).forEach(b => b.onclick = () => { editing = Number(b.dataset.edit); renderAnimals(); });
+  $$('[data-del]', box).forEach(b => b.onclick = () => twoClick(b, 'Click again to delete', async () => {
+    await api('/api/staff/animals/' + b.dataset.del, {method: 'DELETE'}); await loadAnimals();
+  }));
+  $$('[data-cancel]', box).forEach(b => b.onclick = () => { editing = null; renderAnimals(); });
+  $$('[data-rmphoto]', box).forEach(b => b.onclick = async () => {
+    await api('/api/staff/animals/' + b.dataset.rmphoto + '/photo', {method: 'DELETE'}); await loadAnimals();
+  });
+  $$('form[data-form]', box).forEach(f => f.addEventListener('submit', ev => saveAnimal(ev, f)));
+}
+async function saveAnimal(ev, form) {
+  ev.preventDefault();
+  const msg = form.querySelector('[data-msg]');
+  const val = n => form.elements[n].value;
+  const data = {name: val('name'), species: val('species'), scientific_name: val('scientific_name'), sex: val('sex'), born_on: val('born_on'),
+                arrived_on: val('arrived_on'), origin: val('origin'), fun_fact: val('fun_fact'),
+                notes: val('notes'), visible: form.elements.visible.checked};
+  const file = form.elements.photo.files[0];
+  if (file && file.size > MAX_PHOTO_MB * 1000000) {
+    msg.className = 'msg err'; msg.textContent = 'That photo is larger than ' + MAX_PHOTO_MB + ' MB.'; return;
+  }
+  msg.className = 'msg'; msg.textContent = 'Saving...';
+  let saved;
+  try {
+    saved = form.dataset.form === 'new'
+      ? await sendJson('POST', '/api/staff/enclosures/' + ID + '/animals', data)
+      : await sendJson('PATCH', '/api/staff/animals/' + form.dataset.form, data);
+  } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; return; }
+  if (file) {
+    const fd = new FormData(); fd.append('photo', file);
+    try { await api('/api/staff/animals/' + saved.id + '/photo', {method: 'POST', body: fd}); }
+    catch (err) {
+      editing = saved.id; await loadAnimals(true);
+      const m = document.querySelector('[data-form="' + saved.id + '"] [data-msg]');
+      if (m) { m.className = 'msg err'; m.textContent = 'Saved, but the photo was not uploaded: ' + err.message; }
+      return;
+    }
+  }
+  editing = null; await loadAnimals();
+  snack('Saved.');
+}
+async function loadAnimals(keepEditing) {
+  try {
+    if (!enc) await loadEnclosure();
+    animals = await api('/api/staff/enclosures/' + encodeURIComponent(ID) + '/animals');
+    if (!keepEditing && editing !== null && editing !== 'new' && !animals.some(a => a.id === editing)) editing = null;
+    renderAnimals();
+  } catch (err) { showError($('#animals'), err); }
+}
+$('#add-animal').onclick = () => { editing = 'new'; renderAnimals(); const f = $('#animals input[name=name]'); if (f) f.focus(); };
+
+/* ---------- line charts (drawn here as SVG, so nothing extra has to be downloaded) ---------- */
+let chartSeq = 0;
+function lineChart(box, points, o) {
+  if (!points.length) { box.innerHTML = emptyBox('No data in this period', 'Try a longer time range.'); return; }
+  const W = 720, H = 220, L = 46, R = 12, T = 14, B = 28;
+  let lo = Math.min(...points.map(p => p.y)), hi = Math.max(...points.map(p => p.y));
+  if (o.band) { lo = Math.min(lo, o.band[0]); hi = Math.max(hi, o.band[1]); }
+  const pad = (hi - lo) * 0.12 || 1;
+  lo = o.zero ? 0 : lo - pad; hi += pad;
+  const t0 = o.t0, t1 = o.t1;
+  const X = t => L + (t - t0) / (t1 - t0) * (W - L - R);
+  const Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  let s = '';
+  if (o.band) s += `<rect class="band" x="${L}" y="${Y(o.band[1])}" width="${W - L - R}" height="${Math.max(0, Y(o.band[0]) - Y(o.band[1]))}" fill="${o.bandColor}"/>`;
+  for (let i = 0; i <= 4; i++) {
+    const v = lo + (hi - lo) * i / 4, y = Y(v);
+    s += `<line class="${i === 0 ? 'baseline' : 'gridline'}" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/><text x="${L - 8}" y="${y + 4}" text-anchor="end">${v.toFixed(o.dec)}</text>`;
+  }
+  [0, 0.5, 1].forEach(f => {
+    const t = t0 + (t1 - t0) * f;
+    s += `<text x="${X(t)}" y="${H - 8}" text-anchor="${f === 0 ? 'start' : f === 1 ? 'end' : 'middle'}">${clock(t)}</text>`;
+  });
+  let d = '', prev = null;
+  const gaps = points.slice(1).map((p, i) => p.x - points[i].x).sort((a, b) => a - b);
+  const maxGap = Math.max(5 * 60000, 2.5 * (gaps.length ? gaps[Math.floor(gaps.length / 2)] : 0));   // a long silence breaks the line
+  points.forEach(p => {
+    d += (prev === null || p.x - prev > maxGap ? 'M' : 'L') + X(p.x).toFixed(1) + ' ' + Y(p.y).toFixed(1) + ' ';
+    prev = p.x;
+  });
+  s += `<path class="path" d="${d}"/>`;
+  if (o.band && o.flag) points.forEach(p => {
+    if (p.y < o.band[0] || p.y > o.band[1]) s += `<circle class="bad" cx="${X(p.x)}" cy="${Y(p.y)}" r="4"/>`;
+  });
+  const last = points[points.length - 1];
+  s += `<circle class="dot" cx="${X(last.x)}" cy="${Y(last.y)}" r="4"/>`;
+  s += `<line class="cross" id="cx${++chartSeq}" y1="${T}" y2="${H - B}" style="display:none"/>` +
+       `<rect class="hit" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" tabindex="0" aria-label="${esc(o.label)}"/>`;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', o.label);
+  svg.innerHTML = s;
+  box.textContent = '';
+  const wrap = document.createElement('div'); wrap.className = 'chart linechart';
+  wrap.appendChild(svg); box.appendChild(wrap);
+  // hover and keyboard: show the reading nearest to the pointer
+  const hit = svg.querySelector('.hit'), cross = svg.querySelector('.cross');
+  let idx = points.length - 1;
+  const show = (ev, i) => {
+    const p = points[i]; cross.style.display = ''; cross.setAttribute('x1', X(p.x)); cross.setAttribute('x2', X(p.x));
+    showTip(ev, p.y.toFixed(o.dec) + (o.unit || ''), clock(p.x));
+  };
+  hit.addEventListener('pointermove', ev => {
+    const r = svg.getBoundingClientRect(), t = t0 + ((ev.clientX - r.left) / r.width * W - L) / (W - L - R) * (t1 - t0);
+    let best = 0; points.forEach((p, i) => { if (Math.abs(p.x - t) < Math.abs(points[best].x - t)) best = i; });
+    idx = best; show(ev, best);
+  });
+  hit.addEventListener('keydown', ev => {
+    if (ev.key === 'ArrowLeft') idx = Math.max(0, idx - 1); else if (ev.key === 'ArrowRight') idx = Math.min(points.length - 1, idx + 1); else return;
+    ev.preventDefault(); show({currentTarget: hit}, idx);
+  });
+  hit.addEventListener('focus', () => show({currentTarget: hit}, idx));
+  const out = () => { hideTip(); cross.style.display = 'none'; };
+  hit.addEventListener('pointerleave', out); hit.addEventListener('blur', out);
+}
+function chartCard(id, title, note) {
+  return `<div class="card chart-card"><div class="card-head"><div><h2>${esc(title)}</h2>${note ? '<p class="sub">' + esc(note) + '</p>' : ''}</div></div><div id="${id}"></div></div>`;
+}
+function windowMs() { const now = Date.now(); return {t0: now - hours * 3600000, t1: now}; }
+
+async function loadEnvironment() {
+  const box = $('#env-charts');
+  try {
+    if (!enc) await loadEnclosure();
+    const h = await api('/api/staff/enclosures/' + encodeURIComponent(ID) + '/history?hours=' + hours);
+    const w = windowMs();
+    const pts = key => h.points.filter(p => p[key] !== null).map(p => ({x: new Date(p.t).getTime(), y: p[key]}));
+    $('#env-note').textContent = h.points.length ? 'Shaded band is the safe range. Red dots are readings outside it.' : '';
+    box.innerHTML = chartCard('c-temp', 'Temperature') + chartCard('c-hum', 'Humidity');
+    lineChart($('#c-temp'), pts('temp'), {...w, band: h.safe_temp, bandColor: 'var(--s1)', dec: 1, unit: ' °C', flag: true,
+      label: 'Temperature over the last ' + hours + ' hours, safe range ' + h.safe_temp[0] + ' to ' + h.safe_temp[1] + ' degrees'});
+    lineChart($('#c-hum'), pts('humidity'), {...w, band: h.safe_humidity, bandColor: 'var(--s1)', dec: 0, unit: '%', flag: true,
+      label: 'Humidity over the last ' + hours + ' hours, safe range ' + h.safe_humidity[0] + ' to ' + h.safe_humidity[1] + ' percent'});
+  } catch (err) { showError(box, err); }
+}
+
+async function loadCrowd() {
+  const box = $('#crowd-chart');
+  try {
+    if (!enc) await loadEnclosure();
+    const h = await api('/api/staff/enclosures/' + encodeURIComponent(ID) + '/crowd?hours=' + hours);
+    const w = windowMs();
+    const pts = h.points.map(p => ({x: new Date(p.t).getTime(), y: p.count}));
+    const last = h.points[h.points.length - 1];
+    $('#crowd-note').textContent = last
+      ? `Last count: ${last.count} of ${h.capacity} (${Math.round(100 * last.count / h.capacity)}%) at ${when(last.t)}. Red band is High (75% of capacity or more).` : '';
+    box.innerHTML = chartCard('c-crowd', 'People counted');
+    lineChart($('#c-crowd'), pts, {...w, zero: true, band: [h.capacity * 0.75, h.capacity], bandColor: 'var(--crit)', dec: 0, unit: ' people',
+      label: 'Number of people over the last ' + hours + ' hours, capacity ' + h.capacity});
+  } catch (err) { showError(box, err); }
+}
+
+/* ---------- alerts and lighting ---------- */
+async function loadAlerts() {
+  const box = $('#alerts-box');
+  try {
+    const rows = await api('/api/staff/enclosures/' + encodeURIComponent(ID) + '/alerts');
+    box.innerHTML = rows.length
+      ? `<table class="data"><thead><tr><th scope="col">What</th><th scope="col">Started</th><th scope="col">Ended</th><th scope="col">Lasted</th></tr></thead><tbody>` +
+        rows.map(r => `<tr><td>${esc(ALERT_NAMES[r.alert_type] || r.alert_type)}</td><td>${esc(when(r.started))}</td>
+          <td>${r.active ? '<span class="chip crit">' + icon('err') + 'Still active</span>' : esc(when(r.ended))}</td>
+          <td>${esc(duration(r.duration_seconds))}</td></tr>`).join('') + '</tbody></table>'
+      : emptyBox('No alerts for this enclosure yet', 'They are listed here when something goes out of range.');
+  } catch (err) { showError(box, err); }
+}
+async function loadLighting() {
+  const box = $('#light-box');
+  try {
+    const d = await api('/api/staff/enclosures/' + encodeURIComponent(ID) + '/lightlog');
+    const s = d.settings;
+    $('#light-summary').innerHTML = s
+      ? `<dl class="facts" style="margin:0"><div><dt>Schedule</dt><dd>${esc(s.on_time)} to ${esc(s.off_time)}</dd></div>
+          <div><dt>Mode</dt><dd>${esc({auto: 'Auto', force_on: 'Forced on', force_off: 'Forced off'}[s.mode] || s.mode)}</dd></div>
+          <div><dt>Light now</dt><dd>${s.actual_state ? esc(s.actual_state) : 'Not reported yet'}</dd></div></dl>
+         <p class="help" style="margin:12px 0 0">Change the schedule or mode from Live operations.</p>`
+      : emptyBox('No lighting settings for this enclosure');
+    box.innerHTML = d.log.length
+      ? `<table class="data"><thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th></tr></thead><tbody>` +
+        d.log.map(r => `<tr><td>${esc(when(r.at))}</td><td>${esc(r.changed_by)}</td><td>${esc(r.action)}</td></tr>`).join('') + '</tbody></table>'
+      : emptyBox('No lighting changes recorded yet');
+  } catch (err) { showError(box, err); }
+}
+
+renderRanges();
+loadEnclosure().then(() => {
+  const start = location.hash.slice(1);
+  showTab(['info', 'environment', 'alerts', 'lighting', 'crowd'].includes(start) ? start : 'info');
+}).catch(err => {
+  if (err.message !== 'login') $('#page-title').textContent = err.message;
+});
+</script>
+{% endblock %}

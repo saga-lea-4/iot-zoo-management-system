@@ -1,0 +1,12 @@
+// Copy this file to config.h (same folder) and edit the values. Do not share config.h.
+#define DEVICE_KEY       "same-value-as-DEVICE_KEY-in-the-server-.env"
+// The post's id as listed on the staff page: sos_01 (Penguin Pool) or sos_02 (Reptile House)
+#define POST_ID          "sos_02"
+
+#define BUTTON_PIN       27      // push button between this pin and GND
+#define BUZZER_PIN       33      // active buzzer (+) here, (-) to GND
+#define LED_RED_PIN      25      // optional: LED + 220 ohm resistor to GND
+#define LED_GREEN_PIN    26      // optional: LED + 220 ohm resistor to GND
+
+#define HOLD_MS          2000    // hold the button this long to send an SOS
+#define POLL_MS          2000    // check in with the gateway this often

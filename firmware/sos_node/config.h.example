@@ -1,0 +1,18 @@
+// Copy this file to config.h (same folder as sos_node.ino) and edit the values.
+// Every line must start with #define. Do not share config.h.
+#define WIFI_SSID        "your-wifi-name"
+#define WIFI_PASSWORD    "your-wifi-password"
+#define SERVER_BASE      "http://192.168.1.50:5000"
+#define DEVICE_KEY       "same-value-as-DEVICE_KEY-in-the-server-.env"
+
+// The post's id as listed on the staff page: sos_01 or sos_02
+#define POST_ID          "sos_01"
+
+// Pins
+#define BUTTON_PIN       27      // push button between this pin and GND
+#define LED_RED_PIN      25      // LED + 220 ohm resistor to GND
+#define LED_GREEN_PIN    26      // LED + 220 ohm resistor to GND
+#define BUZZER_PIN       33      // active buzzer (+) to this pin, (-) to GND
+
+#define HOLD_MS          2000    // hold the button this long to send an SOS
+#define POLL_MS          2000    // check in with the server this often

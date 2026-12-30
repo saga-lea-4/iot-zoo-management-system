@@ -1,0 +1,272 @@
+{% extends "base.html" %}
+{% set active = 'live' %}
+{% block title %}Live operations{% endblock %}
+{% block heading %}Live operations{% endblock %}
+{% block actions %}<span class="updated" id="updated" role="status"></span>{% endblock %}
+{% block content %}
+<div id="sos-banner" role="alert"></div>
+
+<div id="strip" class="status warn" role="status"><div class="status-ico"><svg class="ico"><use href="#i-warn"/></svg></div>
+  <div><h2>Checking the enclosures</h2><p>Loading the latest readings.</p></div></div>
+
+<div class="enc-grid" id="cards"></div>
+
+<div class="grid g2e">
+  <div class="card"><div class="card-head"><div><h2>Crowd</h2><p class="sub">Latest count against each enclosure's capacity</p></div></div>
+    <div id="crowd"><p class="sub">Loading...</p></div></div>
+  <div class="card"><div class="card-head"><div><h2>Active alerts</h2><p class="sub">They close by themselves when things return to normal</p></div></div>
+    <div id="alerts" class="list"></div></div>
+</div>
+
+<div class="card" style="margin-bottom:16px"><div class="card-head"><div><h2>Lighting</h2><p class="sub">Auto follows the schedule. On or Off overrides it for a while.</p></div></div>
+  <div id="lighting"><p class="sub">Loading...</p></div>
+  <div id="light-msg" class="note" role="status"></div></div>
+
+<div class="card" style="margin-bottom:16px"><div class="card-head"><div><h2>Visitor reports</h2><p class="sub">Problems sent from visitors' phones. Urgent ones come first.</p></div></div>
+  <div id="reports" class="list"><p class="sub">Loading...</p></div></div>
+
+<div class="card"><div class="card-head"><div><h2>SOS posts</h2><p class="sub">Each post checks in regularly. A silent post is flagged.</p></div></div>
+  <div id="sos-posts" class="list"></div></div>
+{% endblock %}
+
+{% block script %}
+<script>
+const ROLE = {{ role|tojson }};
+const ALERT_NAMES = {
+  temperature: 'Temperature out of range',
+  humidity: 'Humidity out of range',
+  light_fault: 'Possible lamp fault',
+  overcrowding: 'Overcrowded'
+};
+const BASE_TITLE = document.title;
+
+function ago(sec) {
+  if (sec === null || sec === undefined) return 'never';
+  if (sec < 60) return sec + ' s ago';
+  if (sec < 3600) return Math.round(sec / 60) + ' min ago';
+  return Math.round(sec / 3600) + ' h ago';
+}
+function stateOf(e) {
+  if (e.temp === null) return 'none';
+  if (e.active_alerts.length) return 'alert';
+  if (e.stale) return 'stale';
+  return 'ok';
+}
+const STATES = {
+  ok:    ['good', 'ok', 'Normal'],
+  alert: ['crit', 'err', 'Alert'],
+  stale: ['warn', 'warn', 'No recent data'],
+  none:  ['', 'dot', 'No data yet']
+};
+function chip(kind, ic, label) { return `<span class="chip ${kind}">${icon(ic)}${esc(label)}</span>`; }
+
+function card(e) {
+  const st = stateOf(e), [kind, ic, label] = STATES[st];
+  const has = e.temp !== null;
+  const tBad = has && !e.temp_ok, hBad = has && !e.humidity_ok;
+  return `<a class="card enc ${st === 'alert' ? 'alert' : ''}" href="/staff/enclosure/${encodeURIComponent(e.enclosure_id)}">
+    <div class="top"><div><div class="name">${esc(e.name)}</div><div class="species">${esc(e.species || '')}</div></div>${chip(kind, ic, label)}</div>
+    <div class="reading">
+      <div class="temp ${tBad ? 'bad' : ''}">${has ? e.temp.toFixed(1) + '&deg;C' : '--'}</div>
+      <div class="range">Safe ${e.safe_temp[0]} to ${e.safe_temp[1]} &deg;C</div>
+      <div class="hum"><span class="${hBad ? 'bad' : ''}">${has ? e.humidity.toFixed(0) + '%' : '--'}</span> humidity
+        <span class="range">(safe ${e.safe_humidity[0]} to ${e.safe_humidity[1]}%)</span></div>
+    </div>
+    ${e.active_alerts.length ? '<div class="chips">' + e.active_alerts.map(t => chip('crit', 'err', ALERT_NAMES[t] || t)).join('') + '</div>' : ''}
+    <div class="foot"><span class="${e.stale && has ? 'stale-txt' : ''}">Updated ${ago(e.age_seconds)}</span><span class="more">Animals and history</span></div>
+  </a>`;
+}
+
+function alertLabel(a) {
+  if (a.alert_type === 'light_fault') return 'Possible lamp fault';
+  if (a.alert_type === 'overcrowding') return 'Overcrowded (' + a.value + ' people)';
+  return (ALERT_NAMES[a.alert_type] || a.alert_type) + ' (' + a.value + ')';
+}
+
+function render(enclosures, alertList) {
+  const strip = $('#strip');
+  const quiet = enclosures.filter(e => e.stale).length;
+  const quietText = quiet ? quiet + (quiet === 1 ? ' enclosure is' : ' enclosures are') + ' not reporting' : '';
+  let cls, ic, title, text;
+  if (alertList.length) {
+    cls = 'crit'; ic = 'err';
+    title = alertList.length + (alertList.length === 1 ? ' active alert' : ' active alerts');
+    text = quietText || 'Open an enclosure to see what is wrong.';
+  } else if (quiet) { cls = 'warn'; ic = 'warn'; title = 'No active alerts'; text = quietText + '. Check their sensor boards.'; }
+  else { cls = 'good'; ic = 'ok'; title = 'All enclosures normal'; text = 'Every enclosure is reporting and inside its safe range.'; }
+  strip.className = 'status ' + cls;
+  strip.innerHTML = `<div class="status-ico">${icon(ic)}</div><div><h2>${esc(title)}</h2><p>${esc(text)}</p></div>`;
+
+  $('#cards').innerHTML = enclosures.length ? enclosures.map(card).join('')
+    : '<div class="card empty"><b>No enclosures yet</b>Management can add one from the Enclosures page.</div>';
+  $('#alerts').innerHTML = alertList.length
+    ? alertList.map(a => `<div class="item"><div class="t"><b>${esc(a.name)}</b><div class="m">${esc(alertLabel(a))}</div></div>
+        <span class="m">since ${esc(ago(a.since_seconds))}</span></div>`).join('')
+    : '<div class="empty"><b>No active alerts</b>Nothing needs attention.</div>';
+  $('#updated').textContent = 'Refreshes every 10 seconds';
+}
+
+const LEVELS = {low: ['good', 'ok', 'Low', ''], medium: ['', 'dot', 'Medium', 'warn'], high: ['warn', 'warn', 'High', 'crit']};
+function crowdRow(c) {
+  const live = c.count !== null && !c.stale;
+  const [kind, ic, label, fillCls] = live ? LEVELS[c.level] : ['', 'dot', 'No recent data', 'none'];
+  let detail = 'No recent count';
+  if (c.count !== null) {
+    const src = c.source === 'camera' ? 'camera picture' : 'entered number, no model';
+    detail = `${c.count} of ${c.capacity} (steady count), last picture saw ${c.latest}, ${src}, updated ${ago(c.age_seconds)}`;
+  }
+  const pct = live ? Math.min(100, c.percent) : 0;
+  return `<div class="item" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+      <div class="t"><b>${esc(c.name)}</b><div class="m">${esc(detail)}</div></div>${chip(kind, ic, label + (live ? ', ' + c.percent + '%' : ''))}</div>
+    <div class="track" style="height:8px;margin-top:10px;background:var(--track);border-radius:4px;overflow:hidden" role="img" aria-label="${esc(c.name + ' crowd ' + pct + '%')}">
+      <div class="fill ${fillCls}" style="height:100%;width:${pct}%;background:${fillCls === 'crit' ? 'var(--crit)' : fillCls === 'warn' ? 'var(--warn)' : 'var(--s1)'}"></div></div></div>`;
+}
+function renderCrowd(rows) {
+  $('#crowd').innerHTML = rows.length ? '<div class="list">' + rows.map(crowdRow).join('') + '</div>'
+    : '<div class="empty"><b>No enclosures</b></div>';
+}
+
+function lightRow(r) {
+  const id = esc(r.enclosure_id);
+  let state = chip('', 'dot', 'Light off');
+  if (r.offline) state = chip('', 'dot', 'Offline');
+  else if (r.actual_state === 'on') state = chip('warn', 'bulb', 'Light on');
+  const fault = r.fault ? ' ' + chip('crit', 'err', 'Lamp fault') : '';
+  const modes = [['auto', 'Auto'], ['force_on', 'On'], ['force_off', 'Off']].map(([m, label]) =>
+    `<button type="button" aria-pressed="${r.mode === m}" onclick="setMode('${id}', '${m}')">${label}</button>`).join('');
+  const note = r.mode !== 'auto' && r.override_minutes_left !== null
+    ? `<div class="m">Manual override, back to Auto in ${r.override_minutes_left} min</div>` : '';
+  return `<div class="lamp">
+    <div class="t"><b>${esc(r.name)}</b> ${state}${fault}${note}</div>
+    <div class="seg small" role="group" aria-label="Mode for ${esc(r.name)}">${modes}</div>
+    <div class="sched">
+      <input type="time" class="input" id="on-${id}" value="${esc(r.on_time)}" aria-label="On time for ${esc(r.name)}">
+      <span>to</span>
+      <input type="time" class="input" id="off-${id}" value="${esc(r.off_time)}" aria-label="Off time for ${esc(r.name)}">
+      <button type="button" class="btn small" onclick="saveSchedule('${id}')">Save</button>
+    </div></div>`;
+}
+function renderLighting(rows) {
+  const box = $('#lighting');
+  if (box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;   // someone is typing a time
+  box.innerHTML = rows.length ? rows.map(lightRow).join('') : '<div class="empty"><b>No lights</b></div>';
+}
+function lightMsg(text) { $('#light-msg').textContent = text; }
+
+async function postJson(url, body) {
+  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  if (r.status === 401) { location = '/login'; return null; }
+  return r;
+}
+async function setMode(id, mode) {
+  const r = await postJson(`/api/staff/lighting/${id}/mode`, {mode});
+  if (r) lightMsg(r.ok ? 'Mode updated. The light changes within a few seconds.' : 'Could not change the mode.');
+  load();
+}
+async function saveSchedule(id) {
+  const on = document.getElementById('on-' + id).value;
+  const off = document.getElementById('off-' + id).value;
+  const r = await postJson(`/api/staff/lighting/${id}/schedule`, {on_time: on, off_time: off});
+  if (r) {
+    const err = r.ok ? '' : ((await r.json()).error || 'Invalid times');
+    lightMsg(r.ok ? 'Schedule saved. It takes effect within a few seconds.' : err);
+  }
+  if (document.activeElement) document.activeElement.blur();
+  load();
+}
+
+function getJson(url) { return api(url); }
+function panelError(id, err) {
+  document.getElementById(id).innerHTML = '<div class="empty"><b>Could not load this panel</b>' + esc(err.message) + '</div>';
+}
+
+async function load() {
+  const strip = $('#strip');
+  try {
+    // The main panels first; if the server is really down this is where it shows.
+    const [enclosures, alertList] = await Promise.all([
+      getJson('/api/staff/enclosures/status'), getJson('/api/staff/alerts')]);
+    render(enclosures, alertList);
+  } catch (err) {
+    if (err.message === 'login') return;
+    strip.className = 'status warn';
+    // A network failure is a TypeError. Anything else is a message from the server itself.
+    strip.innerHTML = `<div class="status-ico">${icon('warn')}</div><div><h2>Cannot reach the server</h2><p>${esc(
+      err instanceof TypeError ? 'Retrying every few seconds.' : err.message)}</p></div>`;
+    return;
+  }
+  // Each of these fails on its own, so one broken panel does not hide the rest.
+  try { renderLighting(await getJson('/api/staff/lighting')); }
+  catch (err) { if (err.message !== 'login') panelError('lighting', err); }
+  try { renderCrowd(await getJson('/api/staff/crowd')); }
+  catch (err) { if (err.message !== 'login') panelError('crowd', err); }
+}
+
+function renderSos(data) {
+  const box = $('#sos-banner');
+  if (!data.events.length) {
+    box.innerHTML = '';
+    document.title = BASE_TITLE;
+  } else {
+    document.title = '⚠ SOS - ' + BASE_TITLE;
+    box.innerHTML = data.events.map(e => {
+      const where = esc(e.location_name || 'Unknown location');
+      if (e.status === 'open') {
+        return `<div class="sos open"><div class="what">${icon('err')}<div><b>SOS: ${where}</b><div>${esc(ago(e.age_seconds))}</div></div></div>
+          <button type="button" class="btn" onclick="sosAck(${e.id})">Acknowledge</button></div>`;
+      }
+      return `<div class="sos ack"><div class="what">${icon('warn')}<div><b>SOS: ${where}</b>
+          <div>Acknowledged by ${esc(e.acknowledged_by)}, raised ${esc(ago(e.age_seconds))}</div></div></div>
+          <div style="display:flex;gap:8px"><button type="button" class="btn fill" onclick="sosResolve(${e.id}, false)">Resolved</button>
+            <button type="button" class="btn" onclick="sosResolve(${e.id}, true)">False alarm</button></div></div>`;
+    }).join('');
+  }
+  const STATE = {ok: ['good', 'ok', 'Online'], offline: ['crit', 'err', 'Not responding'], never: ['', 'dot', 'Not connected yet']};
+  $('#sos-posts').innerHTML = data.posts.length ? data.posts.map(p => {
+    const [kind, ic, label] = STATE[p.state];
+    const seen = p.age_seconds === null ? '' : `<span class="m">last check-in ${esc(ago(p.age_seconds))}</span>`;
+    return `<div class="item"><div class="t"><b>${esc(p.location_name)}</b></div><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${seen}${chip(kind, ic, label)}</div></div>`;
+  }).join('') : '<div class="empty"><b>No SOS posts</b></div>';
+}
+
+async function loadSos() {
+  try {
+    const r = await fetch('/api/staff/sos');
+    if (r.status === 401) { location = '/login'; return; }
+    renderSos(await r.json());
+  } catch (err) { /* the main status strip already reports a lost connection */ }
+}
+async function sosAck(id) { await postJson(`/api/staff/sos/${id}/ack`, {}); loadSos(); }
+async function sosResolve(id, falseAlarm) { await postJson(`/api/staff/sos/${id}/resolve`, {false_alarm: falseAlarm}); loadSos(); }
+
+async function loadReports() {
+  const box = document.getElementById('reports');
+  try {
+    const rows = await getJson('/api/staff/reports');
+    box.innerHTML = rows.length ? rows.map(r => `<div class="item"><div class="t"><b>${esc(r.category)}</b>${r.enclosure ? ' at ' + esc(r.enclosure) : ''}
+      ${r.urgent ? '<span class="chip crit">Urgent</span>' : ''}${r.in_progress ? '<span class="chip warn">In progress' + (r.handled_by ? ' (' + esc(r.handled_by) + ')' : '') + '</span>' : ''}
+      <div>${esc(r.message || 'No message')}</div>${r.photo_url ? '<a href="' + esc(r.photo_url) + '" target="_blank" rel="noopener">View photo</a> ' : ''}
+      <span class="m">${esc(ago(r.age_seconds))}</span></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${r.in_progress ? '' : `<button type="button" class="btn small" data-rp="${r.id}">Start</button>`}<button type="button" class="btn small" data-rr="${r.id}">Mark resolved</button></div></div>`).join('')
+      : '<div class="empty"><b>No open reports</b></div>';
+    box.querySelectorAll('[data-rp]').forEach(b => b.onclick = async () => { try { await postJson('/api/staff/reports/' + b.dataset.rp + '/progress', {}); } catch (e) { /* already started */ } loadReports(); });
+    box.querySelectorAll('[data-rr]').forEach(b => b.onclick = async () => { try { await postJson('/api/management/reports/' + b.dataset.rr + '/resolve', {}); } catch (e) { /* already closed */ } loadReports(); });
+  } catch (err) { /* the main status strip already reports a lost connection */ }
+}
+
+// The crowd panel changes every few seconds while a camera is sending, so it refreshes faster.
+async function loadCrowd() {
+  try { renderCrowd(await getJson('/api/staff/crowd')); }
+  catch (err) { /* the main status strip already reports a lost connection */ }
+}
+
+load();
+setInterval(load, 10000);
+loadCrowd();
+setInterval(loadCrowd, 3000);
+loadSos();
+setInterval(loadSos, 5000);
+loadReports();
+setInterval(loadReports, 8000);
+</script>
+{% endblock %}

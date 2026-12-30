@@ -1,0 +1,20 @@
+venv/
+__pycache__/
+*.pyc
+.env
+*.db
+uploads/
+firmware/*/config.h
+
+# databases, logs and temporary files
+*.db-*
+*.log
+.pytest_cache/
+
+# large files: README and tools/make_test_set.py explain how to get them
+*.pt
+models/*.caffemodel
+test_photos/
+
+# personal: names, USNs and college documents
+report/

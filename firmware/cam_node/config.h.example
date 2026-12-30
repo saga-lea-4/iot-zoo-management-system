@@ -1,0 +1,13 @@
+// Copy this file to config.h (same folder as cam_node.ino) and edit the values.
+// Do not share config.h or commit it to Git.
+#define WIFI_SSID        "your-wifi-name"          // must be a 2.4 GHz network
+#define WIFI_PASSWORD    "your-wifi-password"
+
+// Your laptop's IP on the same WiFi, port 5000. No slash at the end.
+#define SERVER_BASE      "http://192.168.1.50:5000"
+#define DEVICE_KEY       "same-value-as-DEVICE_KEY-in-the-server-.env"
+
+// The enclosure this camera watches. Same ID as the sensor board in that enclosure.
+#define ENCLOSURE_ID     "reptile"
+
+#define SEND_INTERVAL_MS 10000   // one picture every 10 seconds

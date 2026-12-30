@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Zoo{% endblock %}</title>
+<link rel="stylesheet" href="/static/ui.css">
+<script src="/static/ui.js"></script>
+{% block head %}{% endblock %}
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></symbol>
+    <symbol id="i-enc" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z"/></symbol>
+    <symbol id="i-live" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M9.4 5.5A7.4 7.4 0 009.1 7.5c0 4.1 3.3 7.4 7.4 7.4.7 0 1.4-.1 2-.3A7 7 0 0112 19c-3.9 0-7-3.1-7-7 0-2.9 1.8-5.5 4.4-6.5z"/></symbol>
+    <symbol id="i-ok" viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm-2 15l-5-5 1.4-1.4L10 14.2l7.6-7.6L19 8l-9 9z"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></symbol>
+    <symbol id="i-err" viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></symbol>
+    <symbol id="i-add" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M17 7l-1.4 1.4 2.6 2.6H8v2h10.2l-2.6 2.6L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></symbol>
+    <symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M7 14l5-5 5 5z"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 21c0 .6.4 1 1 1h4c.6 0 1-.4 1-1v-1H9v1zm3-19a7 7 0 00-4 12.7V17c0 .6.4 1 1 1h6c.6 0 1-.4 1-1v-2.3A7 7 0 0012 2z"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 110-5 2.5 2.5 0 010 5z"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20v-2z"/></symbol>
+  </defs>
+</svg>
+{% set mg = role == 'management' %}
+<div class="shell">
+  <aside class="rail">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">Z</span>Zoo</div>
+    <nav class="nav" aria-label="Sections">
+      {% if mg %}
+      <a href="/management#overview" data-nav="overview"><svg class="ico"><use href="#i-home"/></svg>Overview</a>
+      <a href="/management#enclosures" data-nav="enclosures" {% if active == 'enclosures' %}aria-current="page"{% endif %}><svg class="ico"><use href="#i-enc"/></svg>Enclosures</a>
+      <a href="/management#reports" data-nav="reports"><svg class="ico"><use href="#i-flag"/></svg>Visitor reports</a>
+      <a href="/management/map" {% if active == 'map' %}aria-current="page"{% endif %}><svg class="ico"><use href="#i-pin"/></svg>Map pins</a>
+      {% endif %}
+      <a href="/staff" {% if active == 'live' %}aria-current="page"{% endif %}><svg class="ico"><use href="#i-live"/></svg>Live operations</a>
+    </nav>
+    <div class="rail-foot">
+      <button type="button" data-theme-toggle><svg class="ico"><use href="#i-moon"/></svg><span data-theme-label>Dark theme</span></button>
+      <div class="who">Signed in as {{ username }}</div>
+      <a href="/logout"><svg class="ico"><use href="#i-out"/></svg>Log out</a>
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="topbar">
+      <div class="title-row">
+        {% block back %}{% endblock %}
+        <h1 id="page-title" tabindex="-1">{% block heading %}{% endblock %}</h1>
+      </div>
+      <div class="top-actions">
+        {% block actions %}{% endblock %}
+        <button type="button" class="btn small phone-only" data-theme-toggle><span data-theme-label>Dark theme</span></button>
+        <a class="btn small phone-only" href="/logout">Log out</a>
+      </div>
+    </div>
+    {% block content %}{% endblock %}
+  </main>
+</div>
+
+<nav class="bottom{% if not mg %} single{% endif %}" aria-label="Sections">
+  {% if mg %}
+  <a href="/management#overview" data-nav="overview"><span class="pill"><svg class="ico"><use href="#i-home"/></svg></span>Overview</a>
+  <a href="/management#enclosures" data-nav="enclosures" {% if active == 'enclosures' %}aria-current="page"{% endif %}><span class="pill"><svg class="ico"><use href="#i-enc"/></svg></span>Enclosures</a>
+  <a href="/management#reports" data-nav="reports"><span class="pill"><svg class="ico"><use href="#i-flag"/></svg></span>Reports</a>
+  <a href="/management/map" {% if active == 'map' %}aria-current="page"{% endif %}><span class="pill"><svg class="ico"><use href="#i-pin"/></svg></span>Map</a>
+  {% endif %}
+  <a href="/staff" {% if active == 'live' %}aria-current="page"{% endif %}><span class="pill"><svg class="ico"><use href="#i-live"/></svg></span>Live</a>
+</nav>
+
+{% block overlays %}{% endblock %}
+<div class="tip" id="tip" role="presentation"></div>
+<div class="snack" id="snack" role="status"></div>
+
+{% block script %}{% endblock %}
+</body>
+</html>

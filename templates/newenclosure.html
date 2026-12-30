@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block title %}Add an enclosure{% endblock %}
+{% block back %}<a class="iconbtn" href="/management#enclosures" aria-label="Back to enclosures"><svg class="ico"><use href="#i-back"/></svg></a>{% endblock %}
+{% block heading %}Add an enclosure{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+<style>
+  .ne { display: grid; gap: 16px; max-width: 960px; }
+  .ne .fg { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .ne .field { display: grid; gap: 4px; }
+  .ne .field.wide { grid-column: 1 / -1; }
+  .ne label { font-size: 13px; color: var(--ink-2); }
+  .ne input, .ne select { height: 40px; border: 1px solid var(--axis); border-radius: 10px; padding: 0 12px; background: var(--card); color: var(--ink); font: inherit; min-width: 0; }
+  .ne h2 small { font-weight: 400; color: var(--ink-3); font-size: 13px; margin-left: 6px; }
+  #nmap { height: 340px; border-radius: 12px; position: relative; z-index: 0; isolation: isolate; background: var(--track); }
+  .arow { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+  .arow .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-weight: 600; }
+  .ne .err { color: var(--crit); font-size: 14px; }
+  .code { position: relative; padding-right: 76px !important; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 6px 0 14px; font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; }
+  .code button { position: absolute; top: 6px; right: 6px; }
+  .mk { background: none; border: 0; }
+  .mk .d { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 13px sans-serif; border: 3px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.5); background: #8a919c; }
+  .mk.fresh .d { background: var(--primary); outline: 3px dashed var(--primary); outline-offset: 3px; cursor: grab; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="ne" id="form-area">
+  <p class="help" style="margin-top:-8px">Set up everything for a new enclosure on one page. Only the name, safe ranges and capacity are required. You can add animals and a map pin later.</p>
+  <form class="card" id="f" novalidate>
+    <div class="card-head"><div><h2>1. Enclosure</h2><p class="sub">The safe ranges decide when alerts are raised. Capacity decides the crowd level.</p></div></div>
+    <div class="fg">
+      <div class="field wide"><label for="e-name">Name</label><input id="e-name" maxlength="60" required autocomplete="off" placeholder="Lion Den"></div>
+      <div class="field wide"><label for="e-species">Species living here (optional)</label><input id="e-species" maxlength="60" autocomplete="off" placeholder="African lion"></div>
+      <div class="field"><label for="e-tmin">Lowest safe temperature (&deg;C)</label><input id="e-tmin" type="number" step="0.1" required></div>
+      <div class="field"><label for="e-tmax">Highest safe temperature (&deg;C)</label><input id="e-tmax" type="number" step="0.1" required></div>
+      <div class="field"><label for="e-hmin">Lowest safe humidity (%)</label><input id="e-hmin" type="number" step="1" required></div>
+      <div class="field"><label for="e-hmax">Highest safe humidity (%)</label><input id="e-hmax" type="number" step="1" required></div>
+      <div class="field"><label for="e-cap">Capacity (people)</label><input id="e-cap" type="number" step="1" min="1" required></div>
+      <div class="field"><label for="e-lon">Lamp on at</label><input id="e-lon" type="time" value="07:00"></div>
+      <div class="field"><label for="e-loff">Lamp off at</label><input id="e-loff" type="time" value="19:00"></div>
+    </div>
+  </form>
+
+  <div class="card">
+    <div class="card-head"><div><h2>2. Place on the visitor map <small>optional</small></h2><p class="sub" id="where">Tap the map where the enclosure is. Drag the pin to adjust.</p></div>
+      <button type="button" class="btn small" id="clear-pin">Clear pin</button></div>
+    <div id="nmap" role="application" aria-label="Map for placing the new enclosure"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><div><h2>3. Animals <small>optional</small></h2><p class="sub">Visitors see these details. Photos and staff notes can be added later on the enclosure page.</p></div>
+      <button type="button" class="btn small" id="add-animal"><svg class="ico"><use href="#i-add"/></svg>Add animal</button></div>
+    <div id="animals"></div>
+  </div>
+
+  <div class="card">
+    <p class="err" id="err" role="alert"></p>
+    <button type="button" class="btn fill" id="create">Create enclosure</button>
+  </div>
+</div>
+
+<div class="ne" id="done" hidden>
+  <div class="card">
+    <h2 id="done-title">Enclosure created</h2>
+    <p class="sub" id="done-sub"></p>
+    <p style="margin-top:12px"><a class="btn small" id="open-enc" href="#">Open the enclosure</a>
+      <a class="btn small" href="/management/map">Map pins</a>
+      <a class="btn small" href="/management/new-enclosure">Add another</a></p>
+  </div>
+  <div class="card">
+    <h2>Connect its monitoring</h2>
+    <p class="sub">Until the first reading arrives, the dashboards show this enclosure as "no data".</p>
+    <h3 style="font-size:15px;margin:14px 0 0">Sensor board (temperature, humidity, lamp)</h3>
+    <p class="sub">In <code>firmware/enclosure_node/config.h</code> set these lines, then upload the sketch:</p>
+    <div class="code" id="c-board"></div>
+    <p class="sub" id="local-note" hidden>The address above says localhost. Use your laptop's IP address instead (run <code>hostname -I</code>).</p>
+    <h3 style="font-size:15px;margin:6px 0 0">Test without hardware</h3>
+    <p class="sub">Run this on the laptop. The enclosure should show a reading on the dashboard.</p>
+    <div class="code" id="c-test"></div>
+    <h3 style="font-size:15px;margin:6px 0 0">Crowd camera</h3>
+    <p class="sub">Run this on the laptop with the camera, in the project folder with <code>venv</code> active:</p>
+    <div class="code" id="c-cam"></div>
+    <p class="sub">Replace <code>YOUR_DEVICE_KEY</code> with the device key from your <code>.env</code> file.</p>
+  </div>
+</div>
+{% endblock %}
+{% block script %}
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script>
+let map, fresh = null, n = 0;
+async function initMap() {
+  const d = await api('/api/management/pins');
+  map = L.map('nmap', {maxZoom: 19, minZoom: 14}).setView([d.centre.lat, d.centre.lng], 17);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'}).addTo(map);
+  d.pins.forEach(p => L.marker([p.lat, p.lng], {interactive: false, icon: L.divIcon({className: 'mk', iconSize: [90, 46], iconAnchor: [45, 15],
+    html: `<div class="d">${esc(p.name.charAt(0))}</div><div style="position:absolute;left:50%;top:34px;transform:translateX(-50%);white-space:nowrap;font:600 11px sans-serif;color:#1b1b1b;text-shadow:0 0 3px #fff,0 0 3px #fff">${esc(p.name)}</div>`})}).addTo(map));
+  map.on('click', ev => {
+    if (fresh) fresh.setLatLng(ev.latlng);
+    else { fresh = L.marker(ev.latlng, {draggable: true, icon: L.divIcon({className: 'mk fresh', iconSize: [30, 30], iconAnchor: [15, 15], html: '<div class="d">+</div>'})}).addTo(map); }
+    $('#where').textContent = 'Position chosen. Drag the pin to adjust.';
+  });
+  $('#clear-pin').onclick = () => { if (fresh) { map.removeLayer(fresh); fresh = null; } $('#where').textContent = 'Tap the map where the enclosure is. Drag the pin to adjust.'; };
+}
+function animalRow() {
+  n++; const k = n, row = document.createElement('div'); row.className = 'arow'; row.dataset.k = k;
+  row.innerHTML = `<div class="top"><span>Animal</span><button type="button" class="btn small" data-rm>Remove</button></div>
+    <div class="fg">
+      <div class="field"><label>Name given to the animal</label><input data-f="name" maxlength="60"></div>
+      <div class="field"><label>Common name of the species</label><input data-f="species" maxlength="60" placeholder="Same as above"></div>
+      <div class="field"><label>Scientific (biological) name</label><input data-f="scientific_name" maxlength="80" placeholder="Panthera leo"></div>
+      <div class="field"><label>Sex</label><select data-f="sex"><option value="unknown">Unknown</option><option value="male">Male</option><option value="female">Female</option></select></div>
+      <div class="field"><label>Birth date (if known)</label><input data-f="born_on" type="date"></div>
+      <div class="field"><label>Arrived at the zoo</label><input data-f="arrived_on" type="date"></div>
+      <div class="field"><label>Where it came from</label><input data-f="origin" maxlength="120"></div>
+      <div class="field wide"><label>Fun fact (shown to visitors)</label><input data-f="fun_fact" maxlength="200"></div>
+    </div>`;
+  $('[data-rm]', row).onclick = () => row.remove();
+  $('#animals').append(row);
+  $('[data-f=name]', row).focus();
+}
+function val(id) { return $(id).value.trim(); }
+function showCode(id, text) {
+  const el = $(id); el.textContent = text;
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'btn small'; b.textContent = 'Copy';
+  b.onclick = async () => { try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
+    catch (e) { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Press Ctrl+C'; } };
+  el.append(b);
+}
+async function create() {
+  const err = $('#err'); err.textContent = '';
+  const enclosure = {name: val('#e-name'), species: val('#e-species'), temp_min: val('#e-tmin'), temp_max: val('#e-tmax'),
+                     hum_min: val('#e-hmin'), hum_max: val('#e-hmax'), capacity: val('#e-cap'), lamp_on: val('#e-lon'), lamp_off: val('#e-loff')};
+  const animals = $$('.arow').map(r => { const o = {}; $$('[data-f]', r).forEach(i => { o[i.dataset.f] = i.value.trim(); }); return o; })
+    .filter(o => Object.values(o).some(v => v && v !== 'unknown'));
+  const body = {enclosure, animals};
+  if (fresh) { const ll = fresh.getLatLng(); body.pin = {lat: ll.lat, lng: ll.lng}; }
+  $('#create').disabled = true;
+  try {
+    const r = await post('/api/management/enclosures/setup', body);
+    $('#form-area').hidden = true; $('#done').hidden = false;
+    $('#done-title').textContent = r.name + ' is set up';
+    $('#done-sub').textContent = 'Saved with ' + r.animals_added + ' animal' + (r.animals_added === 1 ? '' : 's') + (r.pinned ? ' and a map pin.' : '. It has no map pin yet; add one on the Map pins page.');
+    $('#open-enc').href = '/staff/enclosure/' + encodeURIComponent(r.enclosure_id);
+    showCode('#c-board', r.monitoring.board_config); showCode('#c-test', r.monitoring.test_reading); showCode('#c-cam', r.monitoring.camera);
+    $('#local-note').hidden = !r.monitoring.local_only;
+    scrollTo(0, 0);
+  } catch (e) { err.textContent = e.message; $('#create').disabled = false; }
+}
+$('#add-animal').onclick = animalRow;
+$('#create').onclick = create;
+document.addEventListener('DOMContentLoaded', initMap);
+</script>
+{% endblock %}

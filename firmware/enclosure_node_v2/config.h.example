@@ -1,0 +1,28 @@
+// Copy this file to config.h (same folder) and edit the values. Do not share config.h.
+#define WIFI_SSID        "your-wifi-name"
+#define WIFI_PASSWORD    "your-wifi-password"
+
+// Your laptop's IP on the same WiFi, then :5000. Nothing after the port.
+#define SERVER_BASE      "http://192.168.1.50:5000"
+#define DEVICE_KEY       "same-value-as-DEVICE_KEY-in-the-server-.env"
+
+// One of: reptile, penguin, frog, owl. Each board needs a different one.
+#define ENCLOSURE_ID     "reptile"
+
+#define SEND_INTERVAL_MS 10000
+
+// Pins
+#define DHT_PIN          4
+#define RTC_SDA_PIN      21
+#define RTC_SCL_PIN      22
+#define LDR_PIN          34
+#define LAMP_PIN         26
+
+#define LAMP_ACTIVE_LOW  0       // 0 = LED on the pin, 1 = relay board such as the HW-316
+#define LDR_ENABLED      1       // 0 = LDR not wired
+#define LDR_DARK_BELOW   1200    // use the value the self-test suggests in the Serial Monitor
+
+#define LAMP_IS_STRIP    1       // 1 = addressable strip (+5V, DIN, GND), 0 = plain LED or relay
+#define LAMP_PIXELS      9       // how many LEDs of the strip to light
+#define LAMP_MAX_MA      120     // strip on 3V3: keep low, the ESP32 shares this supply
+#define LDR_INVERTED     1       // 1 = module with 4 pins (brighter gives a lower voltage)

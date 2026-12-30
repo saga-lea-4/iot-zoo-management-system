@@ -1,0 +1,8 @@
+// Copy this file to config.h (same folder) and edit the values. Do not share config.h.
+#define WIFI_SSID        "your-wifi-name"
+#define WIFI_PASSWORD    "your-wifi-password"
+#define SERVER_BASE      "http://192.168.1.50:5000"
+#define DEVICE_KEY       "same-value-as-DEVICE_KEY-in-the-server-.env"
+#define LED_PIN          2       // the blue LED on most ESP32 boards
+#define BUZZER_PIN       33      // active buzzer (+) here, (-) to GND
+#define SILENCE_PIN      27      // optional button between this pin and GND: silences the siren

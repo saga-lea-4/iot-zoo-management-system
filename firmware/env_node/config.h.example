@@ -1,0 +1,13 @@
+// Copy this file to config.h (same folder as env_node.ino) and edit the values.
+// Do not share config.h or commit it to Git.
+#define WIFI_SSID        "your-wifi-name"
+#define WIFI_PASSWORD    "your-wifi-password"
+
+// Your laptop's IP on the same WiFi (the address the Flask server prints), port 5000
+#define SERVER_URL       "http://192.168.1.50:5000/api/device/reading"
+#define DEVICE_KEY       "same-value-as-DEVICE_KEY-in-the-server-.env"
+
+// One of: reptile, penguin, frog, owl
+#define ENCLOSURE_ID     "reptile"
+
+#define SEND_INTERVAL_MS 30000   // one reading every 30 seconds

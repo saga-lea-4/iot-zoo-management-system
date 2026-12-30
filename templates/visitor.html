@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zoo visitor guide</title>
+<link rel="stylesheet" href="/static/ui.css">
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="/static/visitor.css">
+<script src="/static/ui.js"></script>
+</head>
+<body class="v">
+<header class="vbar">
+  <div class="vbrand"><span class="brand-mark" aria-hidden="true">Z</span><span>Zoo guide</span></div>
+  <div class="vbar-right">
+    <span class="chip" id="where-chip">Finding you</span>
+    <button type="button" class="btn small" data-theme-toggle><span data-theme-label>Dark theme</span></button>
+  </div>
+</header>
+
+<div id="sos-banner" class="sos-banner" role="status" aria-live="polite" hidden></div>
+
+<!-- shown when the visitor is not at the zoo yet -->
+<section id="gate" class="gate" hidden>
+  <div class="card">
+    <h1>Welcome to the zoo</h1>
+    <p id="gate-text">Your live map opens when you arrive at the zoo.</p>
+    <div class="row">
+      <button type="button" class="btn fill" id="gate-retry">Check my location again</button>
+      <button type="button" class="btn" id="gate-demo">Use demo location</button>
+    </div>
+    <p class="hint">Demo location pretends you are at the main gate, so you can try the guide from anywhere. You can tap the map to move yourself.</p>
+  </div>
+</section>
+
+<main id="app" class="app" hidden>
+  <div class="panels">
+    <!-- MAP -->
+    <section id="tab-map" class="panel" data-tab="map">
+      <div class="mapwrap">
+        <div id="lmap" role="application" aria-label="Zoo map. Choose a place to see how busy it is and to get walking directions."></div>
+        <button type="button" class="btn small loc-btn" id="loc-btn" hidden>Centre on me</button>
+        <svg id="map" viewBox="0 0 800 1000" role="img" aria-label="Zoo map. Choose a place to see how busy it is and to get walking directions."></svg>
+        <div id="nav-banner" class="nav-banner" hidden aria-live="polite">
+          <div class="nb-arrow" id="nb-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 8h-4.5v10h-5V11H5z"/></svg></div>
+          <div><div class="nb-dist" id="nb-dist"></div><div class="nb-text" id="nb-text"></div></div>
+        </div>
+        <div class="legend" aria-label="Map key">
+          <span><i class="dot low"></i>Quiet</span><span><i class="dot medium"></i>Moderate</span>
+          <span><i class="dot high"></i>Busy</span><span><i class="dot none"></i>No data</span>
+        </div>
+      </div>
+      <p class="hint" id="demo-hint" hidden>Demo location: tap anywhere on the map to move yourself.</p>
+
+      <div id="nav-card" class="card nav-card" hidden aria-live="polite">
+        <div class="nav-top"><div><b id="nav-title"></b><div class="m" id="nav-sub"></div></div>
+          <button type="button" class="btn small" id="nav-stop">Stop</button></div>
+        <div class="row nav-tools">
+          <button type="button" class="btn small" id="nav-view">Show whole route</button>
+          <button type="button" class="btn small" id="nav-voice" aria-pressed="false">Voice: off</button>
+          <button type="button" class="btn small" id="nav-walk" hidden>Walk the route (demo)</button>
+        </div>
+        <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="nav-bar"><i id="nav-fill"></i></div>
+      </div>
+
+      <div id="sheet" class="card sheet" hidden>
+        <div class="sheet-head"><div><h2 id="sheet-name"></h2><div class="m" id="sheet-sub"></div></div>
+          <button type="button" class="btn small" id="sheet-close" aria-label="Close">Close</button></div>
+        <div id="sheet-body"></div>
+        <div class="row"><button type="button" class="btn fill" id="sheet-go">Show me the way</button>
+          <button type="button" class="btn" id="sheet-animals" hidden>See the animals</button></div>
+      </div>
+    </section>
+
+    <!-- CROWDS -->
+    <section id="tab-crowds" class="panel" data-tab="crowds" hidden>
+      <div class="card">
+        <h2>How busy is it?</h2>
+        <p class="sub" id="crowd-tip">Quietest places first</p>
+        <div id="crowd-list"></div>
+      </div>
+    </section>
+
+    <!-- ANIMALS -->
+    <section id="tab-animals" class="panel" data-tab="animals" hidden>
+      <div class="card">
+        <h2>Meet the animals</h2>
+        <p class="sub">Choose a house to read about the animals living there</p>
+        <div id="animal-houses"></div>
+      </div>
+    </section>
+
+    <!-- REPORT -->
+    <section id="tab-report" class="panel" data-tab="report" hidden>
+      <form class="card" id="report-form" novalidate>
+        <h2>Report a problem</h2>
+        <p class="sub">Tell staff about something that needs attention. For an emergency, use the red SOS button.</p>
+        <fieldset class="types"><legend class="sr">What kind of problem is it?</legend><div id="report-types"></div></fieldset>
+        <label class="field">Where is it?
+          <select id="report-enc"><option value="">Near me (uses your location)</option></select>
+        </label>
+        <p class="m" id="report-loc"></p>
+        <label class="field">What is happening? <span class="m">(optional unless "Something else")</span>
+          <textarea id="report-msg" rows="3" maxlength="500" placeholder="For example: the gate near the owls is open"></textarea>
+        </label>
+        <label class="field">Photo <span class="m">(optional)</span>
+          <input type="file" id="report-photo" accept="image/*">
+        </label>
+        <p class="err" id="report-err" role="alert" hidden></p>
+        <button type="submit" class="btn fill" id="report-send">Send report</button>
+        <div id="report-done" class="done" hidden></div>
+      </form>
+    </section>
+  </div>
+</main>
+
+<nav class="tabs" id="tabs" aria-label="Guide sections" hidden>
+  <button type="button" data-go="map" aria-current="page"><span class="pill"><svg class="ico"><use href="#t-map"/></svg></span>Map</button>
+  <button type="button" data-go="crowds"><span class="pill"><svg class="ico"><use href="#t-crowd"/></svg></span>Crowds</button>
+  <button type="button" data-go="animals"><span class="pill"><svg class="ico"><use href="#t-paw"/></svg></span>Animals</button>
+  <button type="button" data-go="report"><span class="pill"><svg class="ico"><use href="#t-flag"/></svg></span>Report</button>
+  <button type="button" class="tab-sos" id="sos-open"><span class="pill">SOS</span>Get help</button>
+</nav>
+
+
+<!-- one-time check-in -->
+<div class="scrim" id="checkin" role="dialog" aria-modal="true" aria-labelledby="ci-title" hidden>
+  <form class="modal card" id="checkin-form">
+    <h2 id="ci-title">Who is in your group?</h2>
+    <p class="sub">We only count people to plan staffing and crowds. No names or phone numbers.</p>
+    <div class="steppers" id="steppers"></div>
+    <p class="err" id="ci-err" role="alert" hidden></p>
+    <div class="row"><button type="submit" class="btn fill">Start exploring</button>
+      <button type="button" class="btn" id="ci-skip">Skip</button></div>
+  </form>
+</div>
+
+<!-- SOS confirm -->
+<div class="scrim" id="sos-confirm" role="alertdialog" aria-modal="true" aria-labelledby="sos-title" hidden>
+  <div class="modal card">
+    <h2 id="sos-title">Call zoo staff for help?</h2>
+    <p>Staff are alerted straight away and receive your location on the map. Use this only for an emergency.</p>
+    <p class="m">If someone is in danger outside the zoo, call 112.</p>
+    <p class="err" id="sos-err" role="alert" hidden></p>
+    <div class="row"><button type="button" class="btn crit" id="sos-send">Send SOS</button>
+      <button type="button" class="btn" id="sos-cancel">Cancel</button></div>
+  </div>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="t-map" viewBox="0 0 24 24"><path d="M20.5 3l-.2.1L15 5.1 9 3 3.4 4.9c-.2.1-.4.3-.4.6v15c0 .3.2.5.5.5l.2-.1L9 18.9l6 2.1 5.6-1.9c.2-.1.4-.3.4-.6v-15c0-.3-.2-.5-.5-.5zM15 19l-6-2.1V5l6 2.1V19z"/></symbol>
+    <symbol id="t-crowd" viewBox="0 0 24 24"><path d="M16 11c1.7 0 3-1.3 3-3s-1.3-3-3-3-3 1.3-3 3 1.3 3 3 3zm-8 0c1.7 0 3-1.3 3-3S9.7 5 8 5 5 6.3 5 8s1.3 3 3 3zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13zm8 0c-.3 0-.6 0-1 .1 1.2.8 2 2 2 3.4V19h6v-2.5c0-2.3-4.7-3.5-7-3.5z"/></symbol>
+    <symbol id="t-paw" viewBox="0 0 24 24"><circle cx="4.5" cy="9.5" r="2.5"/><circle cx="9" cy="5.5" r="2.5"/><circle cx="15" cy="5.5" r="2.5"/><circle cx="19.5" cy="9.5" r="2.5"/><path d="M17.3 15.3c-1-1.6-2.2-3.8-5.3-3.8s-4.300 2.200-5.300 3.800c-1.200 1.900-.1 4.200 2.100 4.200.8 0 1.600-.3 3.200-.3s2.400.3 3.200.3c2.200 0 3.300-2.300 2.100-4.200z"/></symbol>
+    <symbol id="t-flag" viewBox="0 0 24 24"><path d="M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z"/></symbol>
+  </defs>
+</svg>
+<div class="snack" id="snack" role="status"></div>
+<div class="tip" id="tip" role="presentation"></div>
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/visitor.js"></script>
+</body>
+</html>

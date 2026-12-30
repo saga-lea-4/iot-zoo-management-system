@@ -1,0 +1,7 @@
+# Optional: YOLO people detector (DETECTOR=yolo).
+# Install the small CPU-only PyTorch FIRST, otherwise pip downloads a very large GPU build:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#   pip install ultralytics
+# If the OpenCV people detector (HOG) stops working afterwards, run:
+#   pip uninstall -y opencv-python opencv-python-headless && pip install -r requirements-vision.txt
+ultralytics

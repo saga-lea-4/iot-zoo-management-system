@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in - Zoo</title>
+<link rel="stylesheet" href="/static/ui.css">
+<script src="/static/ui.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-err" viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></symbol>
+</defs></svg>
+<div class="login-wrap">
+  <main class="card login-card">
+    <span class="brand-mark" aria-hidden="true">Z</span>
+    <h1>Zoo management</h1>
+    <p class="help">Log in with your staff or management account.</p>
+    {% if error %}<div class="login-err" role="alert"><svg class="ico"><use href="#i-err"/></svg>{{ error }}</div>{% endif %}
+    <form method="post">
+      <div class="field"><label for="username">Username</label>
+        <input id="username" name="username" autocomplete="username" required autofocus></div>
+      <div class="field"><label for="password">Password</label>
+        <input id="password" type="password" name="password" autocomplete="current-password" required></div>
+      <button class="btn fill" type="submit">Log in</button>
+    </form>
+  </main>
+</div>
+</body>
+</html>
