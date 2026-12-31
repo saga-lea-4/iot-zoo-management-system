@@ -1,0 +1,28 @@
+// Copy this file to config.h (same folder) and edit the values. Do not share config.h.
+#define DEVICE_KEY       "same-value-as-DEVICE_KEY-in-the-server-.env"
+
+// Penguin Pool: "penguin" with "sos_01".   Every board needs its own pair.
+#define ENCLOSURE_ID     "penguin"
+#define POST_ID          "sos_01"
+
+#define SEND_INTERVAL_MS 10000   // one reading every 10 seconds
+#define HOLD_MS          2000    // hold the button this long to send an SOS
+#define POLL_MS          2000    // ask the gateway for SOS news this often
+
+// Pins
+#define DHT_PIN          4
+#define RTC_SDA_PIN      21
+#define RTC_SCL_PIN      22
+#define LAMP_PIN         26
+#define BUTTON_PIN       27
+#define BUZZER_PIN       33
+#define LDR_PIN          34
+
+#define LAMP_ACTIVE_LOW  0
+#define LAMP_IS_STRIP    1       // 1 = addressable strip, 0 = plain LED or relay
+#define LAMP_PIXELS      9       // how many LEDs of the strip to light
+#define LAMP_MAX_MA      120     // strip on 3V3: keep low, the ESP32 shares this supply
+
+#define LDR_ENABLED      0       // 0 = LDR not wired, 1 = check with the LDR that the lamp really lit
+#define LDR_DARK_BELOW   3000    // use the value the self-test suggests in the Serial Monitor
+#define LDR_INVERTED     1       // 1 = module with 4 pins (brighter gives a lower voltage)
